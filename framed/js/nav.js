@@ -6,8 +6,7 @@
  * direction; Enter clicks; Back (Tizen 10009 / Backspace / Escape) bubbles to the router.
  * Elements with data-adjust="horizontal" consume Left/Right as a value change
  * (a 'framed:adjust' CustomEvent with detail.delta = ±1) instead of moving focus —
- * unless the adjust is a no-op at the row's limit, in which case the press falls
- * through to spatial navigation. At a grid's edge, Left continues to the row
+ * staying on that row at either limit. At a grid's edge, Left continues to the row
  * above and Right to the row below.
  */
 window.framed = window.framed || {};
@@ -171,6 +170,15 @@ window.framed = window.framed || {};
     var tag = (e.target && e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea') return;
 
+    // A held OK must not activate the next screen or undo a toggle.
+    if (e.keyCode === KEY.ENTER && e.repeat) { e.preventDefault(); return; }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      var list = focusables();
+      var index = list.indexOf(current());
+      if (list.length) focus(list[(index + (e.shiftKey ? -1 : 1) + list.length) % list.length]);
+      return;
+    }
     if (keyIntercept && keyIntercept(e) === true) { e.preventDefault(); return; }
 
     if (isBackKey(e)) {
@@ -188,13 +196,9 @@ window.framed = window.framed || {};
     if (!dir) return;
     e.preventDefault();
     if (cur && cur.getAttribute('data-adjust') === 'horizontal' && (dir === 'left' || dir === 'right')) {
-      var detail = { delta: dir === 'right' ? 1 : -1, fast: e.repeat, handled: true };
+      var detail = { delta: dir === 'right' ? 1 : -1, fast: e.repeat };
       cur.dispatchEvent(new CustomEvent('framed:adjust', { detail: detail, bubbles: true }));
-      // The adjust listener sets detail.handled = false when the key was a no-op
-      // (slider already at min/max, choice at its first/last option). The press
-      // then falls through to spatial navigation instead of being swallowed, so
-      // a column of adjustable rows can never strand the cursor.
-      if (detail.handled !== false) return;
+      return;
     }
     move(dir);
   }
@@ -219,14 +223,14 @@ window.framed = window.framed || {};
     }, 0);
   }
 
-  // Pointer remotes / desktop mouse: hovering a focusable moves d-pad focus to it.
-  function onPointerOver(e) {
-    if (!document.body.classList.contains('has-pointer')) return; // ignore synthetic hover before any real pointer motion
-    var el = e.target instanceof Element ? e.target.closest('[data-focusable]') : null;
-    if (el && scope && scope.contains(el) && el !== document.activeElement) focus(el, { noScroll: true });
-  }
+  // Scrolling or rebuilding under a stationary pointer fires mouseover.
+  // Only actual movement should take focus away from the remote.
   var pointerTimer;
-  function onPointerMove() {
+  function onPointerMove(e) {
+    var el = e.target instanceof Element ? e.target.closest('[data-focusable]') : null;
+    if (el && scope && scope.contains(el) && el !== document.activeElement && isVisible(el)) {
+      focus(el, { noScroll: true });
+    }
     document.body.classList.add('has-pointer');
     clearTimeout(pointerTimer);
     pointerTimer = setTimeout(function () { document.body.classList.remove('has-pointer'); }, 3000);
@@ -236,7 +240,6 @@ window.framed = window.framed || {};
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
-    document.addEventListener('mouseover', onPointerOver);
     document.addEventListener('mousemove', onPointerMove);
     // Tizen: register additional remote keys we care about (optional; arrows/Enter/Return are default).
     try {

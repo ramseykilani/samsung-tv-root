@@ -43,17 +43,17 @@
         </div>
 
         <!-- live miniature of the Art screen: the current picture and its frame -->
-        <div class="home__art" id="home-art" aria-hidden="true">
-          <div class="art-stage home__stage" id="home-stage">
-            <div class="art-frame" id="home-frame">
+        <button class="home__art" id="home-art" data-focusable tabindex="-1" aria-label="Open Art">
+          <span class="art-stage home__stage" id="home-stage">
+            <span class="art-frame" id="home-frame">
               <span class="side side--t"></span>
               <span class="side side--l"></span>
               <span class="side side--r"></span>
               <span class="side side--b"></span>
-              <div class="art-image" id="home-image"></div>
-            </div>
-          </div>
-        </div>
+              <span class="art-image" id="home-image"></span>
+            </span>
+          </span>
+        </button>
       </div>
     </section>
 
@@ -72,13 +72,20 @@
           </div>
         </div>
       </div>
-      <!-- corner affordance: the only focusable on the stage while the panel is closed -->
-      <button class="art-corner" id="art-corner" data-focusable tabindex="-1" aria-label="Art settings (S)">
-        <span class="art-corner__hint">Adjust</span>
+      <!-- Temporary controls leave the picture unobstructed when idle. -->
+      <button class="art-corner art-back" data-focusable data-back tabindex="-1">‹ Back</button>
+      <button class="art-corner" id="art-corner" data-focusable tabindex="-1" aria-label="Adjust art" aria-keyshortcuts="S">
+        Adjust art
       </button>
 
-      <aside class="panel" id="art-panel" aria-label="Art settings" hidden>
-        <div class="panel__sensor" id="art-ambient-status" role="status">Manual</div>
+      <aside class="panel" id="art-panel" role="dialog" aria-modal="true" aria-label="Art settings" hidden>
+        <header class="panel__head">
+          <div>
+            <div class="panel__title">Art settings</div>
+            <div class="panel__sensor" id="art-ambient-status" role="status">Manual</div>
+          </div>
+          <button class="act" data-back data-focusable tabindex="-1">Done</button>
+        </header>
         <div class="panel__body">
           <div class="pictures" id="art-pictures" aria-label="Pictures"></div>
           <div id="art-controls"></div>
@@ -90,6 +97,7 @@
     <section id="screen-media" class="screen screen--media" data-screen="media" hidden>
       <header class="mast mast--tight">
         <span class="mast__word">Watch</span>
+        <button class="act" data-back data-focusable tabindex="-1">‹ Back</button>
       </header>
 
       <div class="media-browse">
@@ -114,17 +122,29 @@
         <button class="media-more" id="media-more" data-focusable tabindex="-1" hidden>More titles</button>
       </div>
 
+      <div class="media-overlay" id="addon-confirm" role="alertdialog" aria-modal="true" aria-labelledby="addon-question" hidden>
+        <div class="addon-confirm">
+          <div class="panel__title" id="addon-question"></div>
+          <div class="acts">
+            <button class="act" data-back data-focusable tabindex="-1">Cancel</button>
+            <button class="act" id="addon-remove" data-focusable tabindex="-1"></button>
+          </div>
+        </div>
+      </div>
+
       <!-- on-screen keyboard: the remote has no text entry, so search is typed by d-pad -->
-      <div class="media-keys" id="media-keys" hidden>
-        <div class="media-keys__query" id="media-query" aria-live="polite"></div>
-        <div class="media-keys__grid" id="media-keys-grid"></div>
-        <div class="media-keys__history" id="media-key-history"></div>
+      <div class="media-overlay" id="media-keys" role="dialog" aria-modal="true" hidden>
+        <div class="media-keys">
+          <div class="media-keys__query" id="media-query" aria-live="polite"></div>
+          <div class="media-keys__grid" id="media-keys-grid"></div>
+          <div class="media-keys__history" id="media-key-history"></div>
+        </div>
       </div>
     </section>
 
     <!-- ============ MEDIA: DETAIL ============ -->
     <section id="screen-media-item" class="screen screen--media-item" data-screen="media-item" hidden>
-      <span id="md-crumb" hidden></span>
+      <header class="mast mast--tight"><button class="act" data-back data-focusable tabindex="-1">‹ Watch</button></header>
       <div class="media-detail__backdrop" id="md-backdrop" aria-hidden="true"></div>
       <div class="media-detail">
         <div class="media-detail__poster" id="md-poster" role="img" aria-label="Poster"></div>
@@ -134,7 +154,7 @@
           <div class="media-detail__cast" id="md-cast"></div>
           <p class="media-detail__desc" id="md-desc"></p>
           <div class="media-actions">
-            <button class="act act--fill" id="md-play" data-focusable tabindex="-1" data-gated="true">
+            <button class="act act--fill" id="md-play" aria-describedby="md-play-why" data-focusable tabindex="-1" data-gated="true">
               <span class="act__name">Play</span><span class="act__value"></span>
             </button>
             <span class="act__why" id="md-play-why" hidden></span>
@@ -186,6 +206,7 @@
 
           <div class="player__line">
             <span class="player__state" id="mp-state" aria-live="polite"></span>
+            <span class="timeline__delta" id="mp-tip-delta"></span>
             <span class="player__times"><span class="player__now" id="mp-now">0:00</span> / <span id="mp-dur">0:00</span></span>
           </div>
 
@@ -196,17 +217,17 @@
               <div class="timeline__played" id="mp-played"></div>
               <div class="timeline__span" id="mp-span"></div>
               <div class="timeline__preview" id="mp-preview"></div>
-              <div class="timeline__tip" id="mp-tip"><span class="timeline__delta" id="mp-tip-delta"></span></div>
               <div class="timeline__head" id="mp-head"></div>
             </div>
           </div>
 
           <div class="player__strip">
+            <button class="act" id="mp-toggle" data-focusable tabindex="-1"><span class="act__name">Pause</span></button>
             <button class="act" id="mp-subs" data-focusable tabindex="-1" data-row="lang"><span class="act__name">Subtitles</span><span class="act__value">Off</span></button>
             <button class="act" id="mp-speed" data-focusable tabindex="-1" data-row="speed"><span class="act__name">Speed</span><span class="act__value">1×</span></button>
             <button class="act" id="mp-sound" data-focusable tabindex="-1" data-row="sound"><span class="act__name">Sound</span><span class="act__value"></span></button>
             <button class="act" id="mp-options" data-focusable tabindex="-1"><span class="act__name">Options</span></button>
-            <button class="act" id="mp-next" data-focusable tabindex="-1" hidden><span class="act__name">Next episode · choose source</span></button>
+            <button class="act" id="mp-next" data-focusable tabindex="-1" hidden><span class="act__name">Next episode</span></button>
             <button class="act" id="mp-exit" data-focusable tabindex="-1"><span class="act__name">Exit player</span></button>
             <span class="legend" id="mp-legend"></span>
           </div>
@@ -232,8 +253,11 @@
         </div>
 
         <aside class="panel" id="mp-panel" role="dialog" aria-modal="true" aria-labelledby="mp-panel-title" hidden>
-          <div class="panel__body">
+          <header class="panel__head">
             <div class="panel__title" id="mp-panel-title">Options</div>
+            <button class="act" data-back data-focusable tabindex="-1">Done</button>
+          </header>
+          <div class="panel__body">
             <div id="mp-ctl-subs"></div>
             <div id="mp-ctl-play"></div>
             <div class="panel__group" id="mp-grp-series" hidden>Playback</div>
@@ -251,14 +275,20 @@
     <section id="screen-settings" class="screen screen--settings" data-screen="settings" hidden>
       <header class="mast">
         <span class="mast__word">Settings</span>
+        <button class="act" data-back data-focusable tabindex="-1">‹ Back</button>
       </header>
 
       <div class="settings">
         <div class="settings__col">
           <div id="settings-home"></div>
           <div id="settings-theme"></div>
+          <button class="act settings__art" id="settings-art" data-focusable tabindex="-1">Art settings ›</button>
+          <p class="note">Adjust brightness, frames and slideshow timing.</p>
         </div>
-        <p style="color: var(--fr-color-ink-faint); font-size: 0.85em; margin: 2rem 0 0; opacity: 0.7;">Brightness, slideshow, and frame settings are in the Art screen -- press Down on a picture.</p>
+        <div class="settings__preview">
+          <div id="settings-preview"></div>
+          <p class="note">Home preview</p>
+        </div>
       </div>
 
       <div class="about">framed 0.2.0 · Build 2026-11-07-a · <span id="about-bridge">—</span> · <span id="about-library">—</span></div>

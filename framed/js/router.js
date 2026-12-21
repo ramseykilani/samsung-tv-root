@@ -50,6 +50,9 @@ window.framed = window.framed || {};
   function start() {
     window.addEventListener('hashchange', function () { activate(parse()); });
     F.nav.onBack(back);
+    document.querySelectorAll('[data-back]').forEach(function (button) {
+      button.addEventListener('click', back);
+    });
     activate(parse());
   }
 

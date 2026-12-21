@@ -12,16 +12,23 @@ window.framed = window.framed || {};
   var DEFAULTS = { brightness: 100, adaptiveBrightness: 'on', adaptiveTone: 'on', theme: 'mhach', homeTv: 'on', startScreen: 'launcher' };
   var s = F.store.merge('settings', {}, DEFAULTS);
 
+  var preview = document.getElementById('settings-preview');
+  var artSettings = document.getElementById('settings-art');
+  artSettings.addEventListener('click', function () { F.art.openSettings(); });
+  function previewArt() { if (!el.hidden) F.homePreview(preview); }
+  window.addEventListener('resize', previewArt);
+
   var aboutBridge = document.getElementById('about-bridge');
   var aboutLibrary = document.getElementById('about-library');
 
-  window.addEventListener('framed:library', function () { if (!el.hidden) paintAbout(); });
+  window.addEventListener('framed:library', function () { if (!el.hidden) { paintAbout(); previewArt(); } });
 
   function paintAbout() {
     var st = window.__tvBridge.getState();
     aboutBridge.textContent = st.platform;
     var left = F.library.rejected();
-    aboutLibrary.textContent = F.library.list().length + ' pictures, ' + F.library.source() +
+    var count = F.library.list().length;
+    aboutLibrary.textContent = count + (count === 1 ? ' picture, ' : ' pictures, ') + F.library.source() +
       (left ? ' · ' + left + ' left out (not 16:9)' : '');
   }
 
@@ -38,16 +45,16 @@ window.framed = window.framed || {};
     ], function (id, v) {
       var patch = {}; patch[id] = v;
       s = F.store.merge('settings', patch, DEFAULTS);
+      previewArt();
     });
 
     F.controls.render(document.getElementById('settings-theme'), [
       // each value maps to an html[data-theme="…"] block in css/theme.css
-      { id: 'theme', name: 'Theme', type: 'choice', value: s.theme, options: [
+      { id: 'theme', name: 'Theme', type: 'choice', value: s.theme, note: 'Amdapor and Nym are coming soon.', options: [
         { value: 'mhach', label: 'Mhach' },
         { value: 'amdapor', label: 'Amdapor', disabled: true },
         { value: 'nym', label: 'Nym', disabled: true }] }
-    ], function (id, v, spec, meta) {
-      if (meta && meta.rejected) { F.toast('Not built yet', 'error'); return; }
+    ], function (id, v) {
       s = F.store.merge('settings', { theme: v }, DEFAULTS);
       document.documentElement.setAttribute('data-theme', v);
     });
@@ -61,7 +68,8 @@ window.framed = window.framed || {};
     enter: function () {
       build();
       paintAbout();
-      F.nav.setScope(el, { remember: false });
+      previewArt();
+      F.nav.setScope(el, { initial: el.querySelector('[data-control-id="homeTv"]') });
     }
   });
 })(window.framed);

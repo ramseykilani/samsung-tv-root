@@ -45,7 +45,6 @@ window.framed = window.framed || {};
   var loadToken = 0;
   var streamsMeta = null;
   var loaded = false;
-  var playFocusedOnce = false;
 
   function setStatus(t) { statusEl.textContent = t || ''; }
   function prefs() { return F.media.prefs(); }
@@ -102,7 +101,7 @@ window.framed = window.framed || {};
     var it = cur.item;
     var p = F.media.progressFor(it.type, it.id);
     if (isSeries()) {
-      if (!openEp) return 'Choose an episode';
+      if (!openEp) return '';
       var v = openEp;
       var se = epSE(v);
       var pv = v && F.media.progressFor(it.type, v.id);
@@ -129,7 +128,7 @@ window.framed = window.framed || {};
     playBtn.querySelector('.act__value').textContent = playValue();
     var gated, why = '';
     if (isSeries() && !openEp) { gated = true; why = 'Choose an episode below'; }
-    else if (!streams.length) { gated = true; why = 'Finding sources…'; }
+    else if (!streams.length) { gated = true; why = loaded ? 'No sources available' : 'Finding sources…'; }
     else if (!firstPlayable) { gated = true; why = 'Nothing here plays on this TV yet'; }
     else { gated = false; }
     if (gated) playBtn.setAttribute('data-gated', 'true'); else playBtn.removeAttribute('data-gated');
@@ -351,6 +350,7 @@ window.framed = window.framed || {};
       full.hidden = !full.hidden;
       details.setAttribute('aria-expanded', String(!full.hidden));
       details.textContent = full.hidden ? 'Show full description' : 'Hide full description';
+      if (!full.hidden) full.scrollIntoView({ block: 'nearest' });
     });
     wrapper.appendChild(details);
     wrapper.appendChild(full);
@@ -411,8 +411,8 @@ window.framed = window.framed || {};
 
     if (playable.length) {
       var readyAny = playable.some(function (s) { return s.ready; });
-      box.appendChild(note('Sources for this episode · ' + playable.length +
-        ' play on this TV' + (readyAny ? '. Ready ones start at once.' : '.')));
+      box.appendChild(note(playable.length + (playable.length === 1 ? ' source plays' : ' sources play') +
+        ' on this TV.' + (readyAny ? ' Ready sources start at once.' : '')));
       playable.forEach(function (s) { box.appendChild(sourceRow(s)); });
       if (dead.length) {
         var why = debridConfigured() ? "torrents your debrid service didn't take"
@@ -430,9 +430,10 @@ window.framed = window.framed || {};
         fold.addEventListener('click', function (e) {
           e.stopPropagation();
           foldOpen = !foldOpen;
-          renderSources();
-          var t = container() && container().querySelector('.src-more');
-          if (t) F.nav.focus(t, { noScroll: true });
+          fold.setAttribute('aria-expanded', String(foldOpen));
+          fold.querySelector('.src-more__sign').textContent = foldOpen ? 'Hide' : 'Show';
+          deadBox.hidden = !foldOpen;
+          if (foldOpen) deadBox.querySelector('.src').scrollIntoView({ block: 'nearest' });
         });
         box.appendChild(fold);
         box.appendChild(deadBox);
@@ -453,10 +454,6 @@ window.framed = window.framed || {};
       foldOpen = false;
     }
     paintPlay();
-    if (!playFocusedOnce && firstPlayable) {
-      playFocusedOnce = true;
-      F.nav.focus(playBtn, { noScroll: true });
-    }
   }
 
   function loadingSources() {
@@ -472,6 +469,7 @@ window.framed = window.framed || {};
 
   function loadStreams(focusSource) {
     var token = ++loadToken;
+    loaded = false;
     streams = []; firstPlayable = null;
     streamsMeta = null;
     foldOpen = false;
@@ -511,12 +509,10 @@ window.framed = window.framed || {};
       var incoming = F.media.item();
       if (!incoming) { F.router.go('media'); return; }
       // Returning to the same title (e.g. from the player): refresh UI only
-      if (loaded && cur && cur.item.id === incoming.item.id && cur.item.type === incoming.item.type
-          && (!incoming.episodeId || (openEp && incoming.episodeId === openEp.id))) {
-        cur = incoming;
+      if (loaded && cur === incoming) {
         paintPlay();
-        if (isSeries()) renderEpisodes();
-        F.nav.setScope(el, { remember: true });
+        if (isSeries()) { renderEpisodes(); if (openEp) renderSources(); }
+        F.nav.setScope(el, { remember: true, initial: playBtn });
         return;
       }
       cur = incoming;
@@ -525,7 +521,7 @@ window.framed = window.framed || {};
       openEp = null; openRow = null; epSourcesEl = null;
       streams = []; firstPlayable = null; bestReady = null; foldOpen = false;
       streamsMeta = null; loaded = false;
-      playFocusedOnce = false;
+      el.querySelector('.media-detail').scrollTop = 0;
       var vt = ++visitToken;
       ++loadToken;
       titleEl.textContent = it.name;
@@ -544,7 +540,7 @@ window.framed = window.framed || {};
       paintMeta(it.raw || it);
       paintPlay();
       setStatus('Loading…');
-      F.nav.setScope(el, { remember: true });
+      F.nav.setScope(el, { remember: false, initial: playBtn });
       F.media.meta(cur.cat, it.id, function (m) {
         if (el.hidden || vt !== visitToken) return;
         setStatus('');

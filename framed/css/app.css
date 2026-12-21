@@ -4,9 +4,9 @@
  * css/theme.css. If you need a new visual decision, add a token there and reference it here.
  *
  * Authoring canvas: 1920×1080 logical (Tizen renders web apps at 1080p logical and the panel
- * upscales to 4K). 1rem = 100vw/192 = 10px at 1920 wide.
+ * upscales to 4K). 1rem = 10px at 1920×1080. Fit both axes on other displays.
  */
-html { font-size: calc(100vw / 192); background: var(--fr-color-bg); }
+html { font-size: min(100vw / 192, 100vh / 108); background: var(--fr-color-bg); }
 html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
 body {
   font-family: var(--fr-font-family);
@@ -20,13 +20,18 @@ body {
 body.has-pointer { cursor: default; }
 *, *::before, *::after { box-sizing: border-box; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: inherit; cursor: inherit; }
-button:focus, [data-focusable]:focus { outline: none; }  /* focus is drawn explicitly below, never left to UA defaults */
+body.has-pointer button:enabled, body.has-pointer .control--action, body.has-pointer .range, body.has-pointer .timeline { cursor: pointer; }
+body.has-pointer button:disabled, body.has-pointer [data-gated="true"] { cursor: not-allowed; }
+button:active, button.is-pressed { opacity: var(--fr-press-opacity); }
+:where(button, [data-focusable]):focus { outline: none; }  /* focus is drawn explicitly below, never left to UA defaults */
 [hidden] { display: none !important; }
 
 .app { position: relative; width: 100%; height: 100%; }
 .screen { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; }
 
 /* ---------- masthead ---------- */
+.mast:not(.mast--home), .panel__head { display: flex; align-items: center; justify-content: space-between; gap: var(--fr-space-4); }
+.mast .act, .panel__head .act, .settings__art { border: var(--fr-border-width) solid var(--fr-color-border-strong); }
 .mast { padding: var(--fr-space-8) var(--fr-gutter) 0; }
 .mast__clock {
   font-family: var(--fr-font-display); font-size: var(--fr-font-size-display); font-weight: var(--fr-font-weight-display);
@@ -34,12 +39,12 @@ button:focus, [data-focusable]:focus { outline: none; }  /* focus is drawn expli
 }
 .mast__word {
   font-family: var(--fr-font-display); font-size: var(--fr-font-size-title); font-weight: var(--fr-font-weight-display);
-  line-height: 1;
+  line-height: 1.2;
 }
 
 /* ---------- launcher: time and the app index on the left, the art hanging on the right ---------- */
 .home {
-  flex: 1; display: grid; grid-template-columns: 1fr var(--fr-home-art-width); gap: var(--fr-space-8);
+  flex: 1; width: 100%; max-width: 192rem; margin: auto; display: grid; grid-template-columns: minmax(0, 1fr) var(--fr-home-art-width); gap: var(--fr-space-8);
   align-items: center; padding: var(--fr-space-8) var(--fr-space-8) var(--fr-space-8) var(--fr-gutter);
 }
 .home__side { display: flex; flex-direction: column; justify-content: space-between; align-self: stretch; }
@@ -56,6 +61,10 @@ button:focus, [data-focusable]:focus { outline: none; }  /* focus is drawn expli
   border-radius: var(--fr-radius);
   transition: background-color var(--fr-motion), color var(--fr-motion), box-shadow var(--fr-motion);
 }
+.tile:focus::after {
+  content: "›"; position: absolute; right: var(--fr-space-5); top: 50%; transform: translateY(-50%);
+  color: var(--fr-color-focus-text); font-size: var(--fr-font-size-heading);
+}
 .tile__label {
   font-family: var(--fr-font-display); font-size: var(--fr-font-size-tile); font-weight: var(--fr-font-weight-display);
   line-height: 1.15;
@@ -67,19 +76,20 @@ button:focus, [data-focusable]:focus { outline: none; }  /* focus is drawn expli
 }
 
 /* the miniature: a 16:9 copy of the Art screen; it recedes until Art is the focused app */
-.home__art { position: relative; width: var(--fr-home-art-width); height: calc(var(--fr-home-art-width) * 9 / 16); }
+.home__art { display: block; isolation: isolate; position: relative; width: var(--fr-home-art-width); height: calc(var(--fr-home-art-width) * 9 / 16); }
 .home__stage { position: absolute; }
 .home__art::after {
   content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none;
-  background: var(--fr-color-bg); opacity: var(--fr-home-art-recede);
+  z-index: 4; background: var(--fr-color-bg); opacity: var(--fr-home-art-recede);
   transition: opacity var(--fr-motion-reveal);
 }
-.home__art.is-lit::after { opacity: 0; }
+.home__art.is-lit::after, .settings__preview .home__art::after { opacity: 0; }
+.home__art:focus { outline: var(--fr-focus-ring-width) solid var(--fr-color-focus); outline-offset: var(--fr-focus-gap); }
 
 /* ---------- controls (shared by Art panel + Settings): one focusable row each ---------- */
 .control {
   position: relative;
-  display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name value" "track track";
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name value" "track track";
   gap: var(--fr-space-3) var(--fr-space-4); padding: var(--fr-space-4) var(--fr-space-5); margin: 0 calc(var(--fr-space-5) * -1);
   border-radius: var(--fr-radius);
   transition: background-color var(--fr-motion), box-shadow var(--fr-motion);
@@ -89,9 +99,11 @@ button:focus, [data-focusable]:focus { outline: none; }  /* focus is drawn expli
   grid-area: value; font-family: var(--fr-font-display); font-size: var(--fr-font-size-label); font-weight: var(--fr-font-weight-strong);
   font-variant-numeric: lining-nums tabular-nums;
 }
-.control__track { grid-area: track; }
+.control__track { grid-area: track; min-width: 0; }
 .control__help { display: none; }
-.control--choice .control__value, .control--action .control__value { display: none; }
+.control--choice .control__value, .control--action .control__track { display: none; }
+.control--action { grid-template-areas: "name value"; }
+.control--action .control__value { color: var(--fr-color-focus-text); }
 .control:focus, .control.is-focused {
   background: var(--fr-color-surface-raised);
   box-shadow: inset var(--fr-focus-bar) 0 0 0 var(--fr-color-focus);
@@ -99,17 +111,29 @@ button:focus, [data-focusable]:focus { outline: none; }  /* focus is drawn expli
 .control:focus .control__name, .control.is-focused .control__name { color: var(--fr-color-text); }
 
 /* range: hairline track, fill, upright thumb */
-.range { position: relative; height: 0.2rem; margin: var(--fr-space-3) 0 var(--fr-space-2); background: var(--fr-color-border-strong); }
-.range__fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--fr-color-text-faint); }
+.range { position: relative; height: var(--fr-target); }
+.range::before, .range__fill { position: absolute; left: 0; top: 50%; transform: translateY(-50%); height: var(--fr-timeline-h); }
+.range::before { content: ""; width: 100%; background: var(--fr-color-border-strong); }
+.range__fill { background: var(--fr-color-text-faint); }
 .range__thumb { position: absolute; top: 50%; width: 0.6rem; height: 3.2rem; margin-left: -0.3rem; transform: translateY(-50%); background: var(--fr-color-text-muted); }
 .control:focus .range__fill, .control.is-focused .range__fill { background: var(--fr-color-focus); }
 .control:focus .range__thumb, .control.is-focused .range__thumb { background: var(--fr-color-text); }
 
 /* choice: words; the committed one is ink with a seal bar beneath */
-.choice { display: flex; flex-wrap: wrap; gap: var(--fr-space-2) var(--fr-space-6); }
-.choice__opt { font-size: var(--fr-font-size-label); padding-bottom: var(--fr-space-1); color: var(--fr-color-text-faint); }
-.choice__opt[data-selected="true"] { color: var(--fr-color-text); box-shadow: inset 0 -0.3rem 0 0 var(--fr-color-selected); }
-.choice__opt[data-disabled="true"] { color: var(--fr-color-disabled); }
+.choice { display: flex; flex-wrap: wrap; gap: var(--fr-space-2); }
+.choice__opt {
+  min-width: var(--fr-option-width); max-width: 100%; min-height: var(--fr-target);
+  padding: var(--fr-space-1) var(--fr-space-3); text-align: center; overflow-wrap: anywhere;
+  font-size: var(--fr-font-size-label); color: var(--fr-color-text); background: var(--fr-option-ground);
+  scroll-margin-block: var(--fr-space-3);
+}
+.choice__opt[data-selected="true"], .media-key[data-selected="true"] {
+  color: var(--fr-color-text); background: var(--fr-selected-ground); box-shadow: inset 0 calc(-1 * var(--fr-focus-ring-width)) var(--fr-color-selected);
+}
+body.has-pointer .choice__opt:enabled:hover, body.has-pointer .swatch:enabled:hover {
+  outline: var(--fr-focus-ring-width) solid var(--fr-color-focus); outline-offset: calc(-1 * var(--fr-focus-ring-width));
+}
+.choice__opt:disabled { color: var(--fr-color-disabled); background: none; }
 
 /* swatches: colour squares; the committed one carries a seal outline */
 .swatches { display: flex; flex-wrap: wrap; gap: var(--fr-space-4); padding: var(--fr-space-1) 0; }
@@ -128,9 +152,15 @@ button:focus, [data-focusable]:focus { outline: none; }  /* focus is drawn expli
   background: var(--fr-color-bg);
   box-shadow: var(--fr-shadow-panel);
 }
-.panel__sensor { padding: 16px 32px 0; font-size: 16px; opacity: 0.8; }
-.panel__body { flex: 1; min-height: 0; overflow-y: auto; scroll-padding: var(--fr-space-7); padding: var(--fr-space-7) var(--fr-space-7); scrollbar-width: none; }
-.panel__body::-webkit-scrollbar { display: none; }
+.panel__head {
+  padding: var(--fr-space-5) var(--fr-space-6);
+  border-bottom: var(--fr-border-width) solid var(--fr-color-border-strong);
+}
+.panel__sensor { color: var(--fr-color-text-muted); margin-top: var(--fr-space-1); }
+.panel__body { flex: 1; min-height: 0; overflow-y: auto; scroll-padding: var(--fr-space-4); padding: var(--fr-space-5) var(--fr-space-6); scrollbar-width: thin; }
+.panel__body::-webkit-scrollbar { width: var(--fr-space-1); }
+.panel__body::-webkit-scrollbar-thumb { background: var(--fr-color-border-strong); }
+.panel__body .control + .control { border-top: var(--fr-border-width) solid var(--fr-color-border); }
 
 /* ---------- art stage: the screen, bezel-black around the 16:9 picture ----------
  * The stage's background is the TV bezel's black, so the few mm the picture does not cover read as
@@ -174,37 +204,39 @@ button:focus, [data-focusable]:focus { outline: none; }  /* focus is drawn expli
 .pick[aria-current="true"] { box-shadow: 0 0.6rem 0 0 var(--fr-color-selected); }
 .pick:focus .pick__img, .pick.is-focused .pick__img { outline-color: var(--fr-color-focus); }
 
-/* corner affordance: the only focusable on the stage while the panel is closed.
- * Fully hidden while art is shown; any d-pad key reveals it (.show-chrome) already focused,
- * so the cursor appears the moment you reach for it. */
+/* The temporary Art controls stay clear of the image when idle. */
 .art-corner {
-  position: absolute; right: var(--fr-space-5); bottom: var(--fr-space-5);
-  min-width: 4.8rem; min-height: 4.8rem; padding: var(--fr-space-2) var(--fr-space-4);
+  position: absolute; z-index: 4; right: var(--fr-space-5); bottom: var(--fr-space-5);
+  min-width: var(--fr-target); min-height: var(--fr-target); font-size: var(--fr-font-size-label); padding: var(--fr-space-2) var(--fr-space-4);
   color: var(--fr-color-text); background: var(--fr-color-bg); border-radius: var(--fr-radius);
   opacity: 0;
   transition: opacity var(--fr-motion);
 }
-.art-corner__hint { font-size: var(--fr-font-size-label); display: none; }
-.art-corner:hover, .screen--art.show-chrome .art-corner { opacity: 0.6; }
+.art-back { left: var(--fr-space-5); right: auto; }
+.screen--art:not(.show-chrome) .art-corner { pointer-events: none; }
+.screen--art.show-chrome .art-corner { opacity: 1; }
 .screen--art.show-chrome .art-corner:focus, .screen--art.show-chrome .art-corner.is-focused, .art-corner:hover:focus {
   opacity: 1; box-shadow: inset 0 calc(var(--fr-focus-bar) * -1) 0 0 var(--fr-color-focus);
 }
-.screen--art.show-chrome .art-corner:focus .art-corner__hint, .screen--art.show-chrome .art-corner.is-focused .art-corner__hint { display: inline; }
 .screen--art.panel-open .art-corner { display: none; }
 
-/* ---------- settings: panel and art on the left, slideshow and theme on the right ---------- */
+/* ---------- settings: controls and live home preview ---------- */
+.screen--settings { overflow-y: auto; }
 .settings {
   flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: var(--fr-space-9);
   align-items: start; padding: var(--fr-space-7) var(--fr-gutter) 0;
 }
 .settings__col .control { margin-bottom: var(--fr-space-3); }
+.settings__preview { --fr-home-art-width: 74.4rem; text-align: center; }
+.settings__art { margin-top: var(--fr-space-5); color: var(--fr-color-text); }
 .floor-preview { position: relative; width: 48rem; height: 27rem; margin-top: var(--fr-space-3); background: url("../assets/art/marsh.jpg") center / cover no-repeat; }
 .floor-preview::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: var(--fr-floor-black); opacity: var(--floor-dim, 0.9); }
 .about { padding: 0 var(--fr-gutter) var(--fr-space-7); color: var(--fr-color-text-faint); }
 
 /* ---------- toast ---------- */
 .toast {
-  position: absolute; left: 50%; bottom: var(--fr-space-9); transform: translateX(-50%); z-index: 10;
+  position: absolute; left: 50%; bottom: var(--fr-space-5); transform: translateX(-50%); z-index: 10;
+  pointer-events: none; max-width: 80%; width: max-content; overflow-wrap: anywhere;
   padding: var(--fr-space-3) var(--fr-space-5);
   background: var(--fr-color-surface-raised); color: var(--fr-color-text);
   box-shadow: inset var(--fr-focus-bar) 0 0 0 var(--fr-color-info);
@@ -234,7 +266,7 @@ button:focus, [data-focusable]:focus { outline: none; }  /* focus is drawn expli
  * .shelf-btn, .media-more, .media-key and .media-action are this part under older names; they keep
  * working (same rules) until the markup is renamed. New markup uses .act only. */
 .act, .shelf-btn, .media-more, .media-key, .media-action {
-  display: inline-block; padding: var(--fr-space-2) var(--fr-space-5);
+  display: inline-block; min-height: var(--fr-target); padding: var(--fr-space-2) var(--fr-space-5);
   font-size: var(--fr-font-size-label); color: var(--fr-color-text-muted); white-space: nowrap;
   border-radius: var(--fr-radius);
   transition: background-color var(--fr-motion), box-shadow var(--fr-motion), color var(--fr-motion), outline-color var(--fr-motion);
@@ -323,8 +355,9 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
 }
 .legend {
   font-family: var(--fr-font-display); font-style: italic; font-size: var(--fr-font-size-body); color: var(--fr-color-text-muted);
-  white-space: nowrap;
+  white-space: normal;
 }
+.legend__item { display: inline-block; white-space: nowrap; }
 .legend__item + .legend__item { margin-left: var(--fr-space-5); }
 
 /* ---------- controls: a visible reason line, and gated rows ---------- */
@@ -349,9 +382,10 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
  * so a poster is one size wherever it hangs. */
 .mast--tight { padding-top: var(--fr-space-4); }
 .screen--media .mast__word, .screen--media-item .mast__word { font-size: var(--fr-font-size-heading); }
-.media-cats { display: inline-block; min-width: 48rem; max-width: 100%; }
+.media-cats { display: block; max-width: 100%; }
 .media-cats .control { grid-template-areas: "track track"; padding-top: var(--fr-space-2); padding-bottom: var(--fr-space-2); }
 .media-cats .control__name { display: none; }
+.media-cats .control { margin-inline: 0; padding-inline: var(--fr-space-3); }
 .media-browse { --poster-gap: var(--fr-space-5); flex: 1; overflow-y: auto; padding: var(--fr-space-4) var(--fr-gutter) var(--fr-space-8); scrollbar-width: none; }
 .media-browse::-webkit-scrollbar { display: none; }
 .media-status { margin-top: 0; }
@@ -372,16 +406,16 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
   scroll-margin-top: var(--fr-space-4); scroll-margin-bottom: var(--fr-space-4);
 }
 /* one line each, by nowrap + ellipsis: -webkit-line-clamp is on the risk list */
-.media-card__title, .media-card__sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.media-card__title, .media-card__sub { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .media-card__title { margin-top: var(--fr-space-3); font-size: var(--fr-font-size-body); line-height: 1.25; color: var(--fr-color-text-muted); }
 .media-card__sub { font-family: var(--fr-font-display); font-style: italic; font-size: var(--fr-font-size-body); line-height: 1.25; color: var(--fr-color-text-muted); }
 .media-card:focus .media-card__poster, .media-card.is-focused .media-card__poster { outline-color: var(--fr-color-focus); }
 .media-card:focus .media-card__title, .media-card.is-focused .media-card__title { color: var(--fr-color-text); }
 /* recede: .has-cursor is set by media.js on focusin/focusout of the grid (works everywhere);
  * :focus-within is kept as its own rule so an engine without it drops only that line. */
-.media-grid.has-cursor .media-card { opacity: var(--fr-recede); }
-.media-grid:focus-within .media-card { opacity: var(--fr-recede); }
-.media-grid .media-card:focus, .media-grid .media-card.is-focused { opacity: 1; }
+.media-grid.has-cursor .media-card__poster { opacity: var(--fr-recede); }
+.media-grid:focus-within .media-card__poster { opacity: var(--fr-recede); }
+.media-grid .media-card:focus .media-card__poster, .media-grid .media-card.is-focused .media-card__poster { opacity: 1; }
 
 /* browse toolbar: Search + shelves as one strip of peer buttons above the catalog row */
 .media-shelves { display: flex; flex-wrap: wrap; gap: var(--fr-space-2) var(--fr-space-6); }
@@ -405,7 +439,7 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
   padding: calc(var(--fr-focus-gap) + var(--fr-focus-ring-width)); margin: calc((var(--fr-focus-gap) + var(--fr-focus-ring-width)) * -1);
 }
 .media-row::-webkit-scrollbar { display: none; }
-.media-row .media-card { flex: 0 0 calc((100% - var(--poster-gap) * 5) / 6); }
+.media-row .media-card { scroll-margin-inline: calc(var(--fr-focus-gap) + var(--fr-focus-ring-width)); flex: 0 0 calc((100% - var(--poster-gap) * 5) / 6); }
 
 /* Addons shelf rows */
 .media-addon {
@@ -423,21 +457,37 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
 .media-keys__history { display: flex; align-items: center; flex-wrap: wrap; gap: var(--fr-space-2); margin-top: var(--fr-space-4); }
 .media-keys__history:empty { display: none; }
 .media-keys__history-label { font-family: var(--fr-font-display); font-style: italic; font-size: var(--fr-font-size-body); color: var(--fr-color-text-muted); }
-.media-key--chip { min-width: 0; }
 
 /* on-screen keyboard overlay (search typed by d-pad) */
-.media-keys {
-  position: absolute; left: 50%; bottom: var(--fr-space-8); transform: translateX(-50%);
-  padding: var(--fr-space-5) var(--fr-space-6); background: var(--fr-color-bg);
-  box-shadow: inset var(--fr-focus-bar) 0 0 0 var(--fr-color-border-strong);
+.media-overlay {
+  position: absolute; inset: 0; z-index: 3; background: var(--fr-color-scrim);
+  display: flex; justify-content: center; align-items: center; padding: var(--fr-space-5);
 }
+.media-keys, .addon-confirm {
+  width: var(--fr-keyboard-width); max-width: 100%; max-height: 100%; overflow-y: auto;
+  padding: var(--fr-space-5) var(--fr-space-6); background: var(--fr-color-bg);
+  border: var(--fr-border-width) solid var(--fr-color-border-strong);
+  scroll-padding: var(--fr-space-5);
+}
+.addon-confirm { width: var(--fr-panel-width-player); overflow-wrap: anywhere; }
+.addon-confirm .acts { margin-top: var(--fr-space-5); }
+.addon-confirm .act { border: var(--fr-border-width) solid var(--fr-color-border-strong); }
 .media-keys__query {
-  min-height: var(--fr-space-7); margin-bottom: var(--fr-space-4);
+  min-height: var(--fr-space-7); margin-bottom: var(--fr-space-4); white-space: pre; overflow: hidden;
+  border-bottom: var(--fr-border-width) solid var(--fr-color-border-strong);
   font-family: var(--fr-font-display); font-size: var(--fr-font-size-heading); color: var(--fr-color-text);
 }
-.media-keys__grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: var(--fr-space-2); }
-.media-key { min-width: 7.2rem; text-align: center; }
-.media-key--wide { grid-column: span 2; }
+/* Ten character keys or six actions fit the same width, including their gaps. */
+.media-keys__grid { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: var(--fr-space-2); }
+.media-key {
+  min-width: 0; grid-column: span 3; padding-inline: var(--fr-space-1);
+  text-align: center; background: var(--fr-option-ground); color: var(--fr-color-text);
+}
+.media-key--action { grid-column: span 5; margin-top: var(--fr-space-3); }
+.media-key.act--fill { color: var(--fr-color-on-act); background: var(--fr-color-act); }
+.media-key:focus { outline: var(--fr-focus-ring-width) solid var(--fr-color-focus); outline-offset: 0; box-shadow: none; }
+.media-key--chip { max-width: 100%; text-overflow: ellipsis; overflow: hidden; padding-inline: var(--fr-space-3); }
+.media-status, .media-addon, .media-row__title, .media-detail__info, .veil, .player__sub-line { overflow-wrap: anywhere; }
 
 /* ---------- media: detail ----------
  * Poster left; on the right the title, one filled Play, the viewer's own quiet actions, then
@@ -445,9 +495,10 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
  * in place beneath it. Movies show the sources straight after the actions. */
 .media-detail {
   position: relative; flex: 1; overflow-y: auto; scrollbar-width: none;
-  display: flex; gap: var(--fr-space-8); padding: var(--fr-space-8) var(--fr-gutter); align-items: flex-start;
+  display: flex; gap: var(--fr-space-8); padding: var(--fr-space-5) var(--fr-gutter) var(--fr-space-7); align-items: flex-start;
 }
 .media-detail::-webkit-scrollbar { display: none; }
+.screen--media-item .mast { z-index: 1; }
 .media-detail__backdrop {
   position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none;
   background: center / cover no-repeat; opacity: var(--fr-backdrop-opacity);
@@ -469,7 +520,8 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
 .media-actions { display: flex; flex-wrap: wrap; align-items: center; margin-top: var(--fr-space-6); }
 /* two tiers, whatever the label lengths: Play (and, when gated, its reason) alone on the first line;
  * the viewer's quiet actions on the second. The ::before is the line break. */
-.media-actions { gap: var(--fr-space-4) var(--fr-space-4); }
+.media-actions { gap: var(--fr-space-3) var(--fr-space-4); }
+.media-actions .act:not(.act--fill), .player__strip .act { border: var(--fr-border-width) solid var(--fr-color-border-strong); }
 .media-actions > .act--fill { order: 0; }
 .media-actions > .act__why { order: 1; margin-left: var(--fr-space-2); }
 .media-actions::before { content: ""; order: 2; flex-basis: 100%; height: 0; }
@@ -488,7 +540,7 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
 .season-pick { margin-bottom: var(--fr-space-3); }
 .ep {
   position: relative; display: grid; width: 100%; text-align: left;
-  grid-template-columns: 6.4rem 1fr auto; grid-template-areas: "num title mark" "num meta meta" ". prog prog";
+  grid-template-columns: minmax(6.4rem, max-content) minmax(0, 1fr) auto; grid-template-areas: "num title mark" "num meta meta" ". prog prog";
   gap: 0 var(--fr-space-4); padding: var(--fr-space-3) var(--fr-space-5); margin: 0 calc(var(--fr-space-5) * -1);
   border-radius: var(--fr-radius);
   transition: background-color var(--fr-motion), box-shadow var(--fr-motion);
@@ -522,7 +574,7 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
 .media-streams { margin-top: 0; max-width: 112rem; }
 .src {
   display: grid; width: 100%; text-align: left;
-  grid-template-columns: 12rem 1fr auto; grid-template-areas: "q name size" "q file flag";
+  grid-template-columns: 12rem minmax(0, 1fr) fit-content(36%); grid-template-areas: "q name size" "q file flag";
   gap: 0 var(--fr-space-4); padding: var(--fr-space-3) var(--fr-space-5); margin: 0 calc(var(--fr-space-5) * -1);
   border-radius: var(--fr-radius);
   transition: background-color var(--fr-motion), box-shadow var(--fr-motion);
@@ -534,7 +586,7 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
 .src__name { grid-area: name; font-size: var(--fr-font-size-label); color: var(--fr-color-text-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .src__size { grid-area: size; font-family: var(--fr-font-display); font-size: var(--fr-font-size-label); color: var(--fr-color-text-muted); font-variant-numeric: lining-nums tabular-nums; text-align: right; }
 .src__file { grid-area: file; font-family: var(--fr-font-display); font-style: italic; font-size: var(--fr-font-size-body); color: var(--fr-color-text-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
-.src__flag { grid-area: flag; font-family: var(--fr-font-display); font-style: italic; font-size: var(--fr-font-size-body); color: var(--fr-color-text-muted); text-align: right; white-space: nowrap; }
+.src__flag { grid-area: flag; min-width: 0; font-family: var(--fr-font-display); font-style: italic; font-size: var(--fr-font-size-body); color: var(--fr-color-text-muted); text-align: right; }
 .src[data-ready="true"] .src__flag { color: var(--fr-color-text); }
 .src:focus, .src.is-focused { background: var(--fr-color-surface-raised); box-shadow: inset var(--fr-focus-bar) 0 0 0 var(--fr-color-focus); }
 .src:focus .src__name, .src.is-focused .src__name { color: var(--fr-color-text); }
@@ -556,7 +608,7 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
   transition: background-color var(--fr-motion), box-shadow var(--fr-motion);
 }
 .src-more__why { font-family: var(--fr-font-display); font-style: italic; font-size: var(--fr-font-size-body); }
-.src-more__sign { margin-left: auto; font-family: var(--fr-font-display); }
+.src-more__sign { flex: none; margin-left: auto; font-family: var(--fr-font-display); }
 .src-more:focus, .src-more.is-focused { background: var(--fr-color-surface-raised); color: var(--fr-color-text); box-shadow: inset var(--fr-focus-bar) 0 0 0 var(--fr-color-focus); }
 .src-dead { margin-top: var(--fr-space-2); }
 
@@ -626,7 +678,7 @@ html[data-playback-engine="avplay"], html[data-playback-engine="avplay"] body { 
 .player__now { color: var(--fr-color-text); }
 
 /* timeline: the focusable is the tall padded box; the track is the hairline inside it */
-.timeline { position: relative; display: block; width: 100%; padding: var(--fr-space-4) 0; }
+.timeline { min-height: var(--fr-target); position: relative; display: block; width: 100%; padding: var(--fr-space-4) 0; }
 .timeline__track { position: relative; height: var(--fr-timeline-h); background: var(--fr-color-track); transition: height var(--fr-motion); }
 .timeline__buffered, .timeline__played, .timeline__span { position: absolute; top: 0; bottom: 0; left: 0; }
 .timeline__buffered { background: var(--fr-color-buffered); }
@@ -643,22 +695,16 @@ html[data-playback-engine="avplay"], html[data-playback-engine="avplay"] body { 
 .player[data-scrub="active"] .timeline__span { display: block; background: var(--fr-color-focus-dim); }
 .player[data-scrub="active"] .timeline__preview { display: block; background: var(--fr-color-focus); }
 .player[data-scrub="active"] .timeline .timeline__head { background: var(--fr-color-played); }
-.timeline__tip {
-  position: absolute; bottom: calc(var(--fr-thumb-h) / 2 + var(--fr-space-3)); left: 0;
-  -webkit-transform: translateX(-50%); transform: translateX(-50%);
-  padding: var(--fr-space-1) var(--fr-space-3); white-space: nowrap;
-  background: var(--fr-color-surface-raised); color: var(--fr-color-focus-text);
-  font-family: var(--fr-font-display); font-size: var(--fr-font-size-label); font-weight: var(--fr-font-weight-strong);
-  font-variant-numeric: lining-nums tabular-nums;
-}
-.timeline__tip[data-edge="start"] { -webkit-transform: none; transform: none; }
-.timeline__tip[data-edge="end"] { -webkit-transform: translateX(-100%); transform: translateX(-100%); }
-.timeline__delta { margin-left: var(--fr-space-2); font-weight: var(--fr-font-weight-label); color: var(--fr-color-text-muted); }
-.player[data-scrub="active"] .timeline__tip { display: block; }
+/* Keep the jump amount in the line above the track, clear of both timecodes. */
+.timeline__delta { display: none; color: var(--fr-color-focus-text); font-size: var(--fr-font-size-label); }
+.player[data-scrub="active"] .timeline__delta { display: inline; }
 
 /* strip: options, exit, then the remote legend */
-.player__strip { display: flex; align-items: center; gap: var(--fr-space-3); margin: var(--fr-space-2) 0 0 calc(var(--fr-space-5) * -1); }
-.player__strip .legend { flex-basis: 100%; margin-left: var(--fr-space-5); }
+.player__strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--fr-space-3); margin-top: var(--fr-space-2); }
+.player__strip .act { display: flex; align-items: center; padding-inline: var(--fr-space-4); max-width: 100%; }
+.player__strip .act__value { max-width: 20rem; overflow: hidden; text-overflow: ellipsis; }
+.player__strip .act__name { flex: none; }
+.player__strip .legend { flex-basis: 100%; }
 
 /* buffering while the chrome is away: one quiet corner, not the whole band */
 .player__badge {
@@ -671,11 +717,12 @@ html[data-playback-engine="avplay"], html[data-playback-engine="avplay"] body { 
 /* veil: starting / refused / ended. Black, one message, one way on. */
 .player__veil {
   position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 3; display: none;
-  align-items: center; padding: 0 var(--fr-gutter); background: var(--fr-color-veil);
+  align-items: center; padding: var(--fr-space-5) var(--fr-gutter); background: var(--fr-color-veil); overflow-y: auto;
 }
 .player[data-state="starting"] .player__veil, .player[data-state="refused"] .player__veil, .player[data-state="ended"] .player__veil { display: flex; }
 .player[data-state="ended"] .player__veil { background: var(--fr-color-scrim); }  /* the last frame stays, stepped back */
-.veil { max-width: 128rem; }
+.veil { max-width: 128rem; margin-block: auto; }
+.veil .act, .upnext .act { max-width: 100%; white-space: normal; }
 .veil__kicker { font-family: var(--fr-font-display); font-style: italic; font-size: var(--fr-font-size-label); color: var(--fr-color-text-muted); }
 .veil__title {
   margin-top: var(--fr-space-2);
@@ -718,10 +765,7 @@ html[data-playback-engine="avplay"], html[data-playback-engine="avplay"] body { 
   top: auto; right: var(--fr-player-gutter); bottom: var(--fr-space-7);
   max-height: calc(100% - 2 * var(--fr-space-7));
 }
-.player__strip { flex-wrap: wrap; }
-.player .panel .choice { gap: var(--fr-space-2) var(--fr-space-5); }
 .panel__title {
-  margin-bottom: var(--fr-space-5);
   font-family: var(--fr-font-display); font-size: var(--fr-font-size-heading); font-weight: var(--fr-font-weight-heading); line-height: 1.1;
 }
 .panel__group {
@@ -730,6 +774,7 @@ html[data-playback-engine="avplay"], html[data-playback-engine="avplay"] body { 
 }
 .panel__group:first-of-type { margin-top: 0; }
 .panel__body .control { margin-bottom: var(--fr-space-2); }
+.panel__body .control--noted .control__note { margin-top: 0; }
 .panel__foot { padding: var(--fr-space-4) var(--fr-space-7) var(--fr-space-6); border-top: var(--fr-border-width) solid var(--fr-color-border); }
 
 /* App brightness: above web/native video, below its readable indicator. */

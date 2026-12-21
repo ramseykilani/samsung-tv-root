@@ -124,6 +124,7 @@ window.framed = window.framed || {};
   var active = 0;            // index into layers[]
   var shownSrc = null;
   var panelOpen = false;
+  var fromSettings = false;
   var chromeTimer;
   var driftTimer = null;
   var libraryTimer = null;
@@ -280,7 +281,10 @@ window.framed = window.framed || {};
   function showChrome(ms) {
     el.classList.add('show-chrome');
     clearTimeout(chromeTimer);
-    chromeTimer = setTimeout(function () { el.classList.remove('show-chrome'); }, ms || 2500);
+    chromeTimer = setTimeout(function () {
+      el.classList.remove('show-chrome');
+      if (!panelOpen && !el.hidden) F.nav.focus(corner, { noScroll: true });
+    }, ms || 2500);
   }
 
   function openPanel() {
@@ -298,7 +302,7 @@ window.framed = window.framed || {};
     panelOpen = false;
     panel.hidden = true;
     el.classList.remove('panel-open');
-    F.nav.setScope(el, { initial: corner });
+    F.nav.setScope(el, { remember: false, initial: corner });
     showChrome(1800);
     layout();
   }
@@ -313,13 +317,13 @@ window.framed = window.framed || {};
       { id: 'startScreen', name: 'Start in', type: 'choice', value: setting('startScreen', 'launcher'), options: [
         { value: 'launcher', label: 'Launcher' }, { value: 'art', label: 'Art' }],
         help: 'Which screen a fresh framed launch opens on' },
+      { id: 'adaptiveBrightness', name: 'Adaptive brightness', type: 'choice', value: setting('adaptiveBrightness', 'on'), options: [
+        { value: 'off', label: 'Off' }, { value: 'on', label: 'On' }],
+        help: 'Sensor dims the art with the room; Off shows a manual slider' },
       { id: 'brightness', name: 'Brightness', type: 'range', value: brightness(), min: 0, max: 100, step: 1, fastStep: 5,
         hidden: setting('adaptiveBrightness', 'on') === 'on',
         format: function (v) { return v + '%'; },
         help: 'Software dimming; 0 is near-black, below the panel minimum' },
-      { id: 'adaptiveBrightness', name: 'Adaptive brightness', type: 'choice', value: setting('adaptiveBrightness', 'on'), options: [
-        { value: 'off', label: 'Off' }, { value: 'on', label: 'On' }],
-        help: 'Sensor dims the art with the room; Off shows a manual slider' },
       { id: 'adaptiveTone', name: 'Adaptive tone', type: 'choice', value: setting('adaptiveTone', 'on'), options: [
         { value: 'off', label: 'Off' }, { value: 'on', label: 'On' }] },
       { id: 'style', name: 'Style', type: 'choice', value: s.style, options: STYLES },
@@ -327,7 +331,8 @@ window.framed = window.framed || {};
       { id: 'drift', name: 'Pixel shift', type: 'choice', value: s.drift, options: [
         { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }],
         help: 'Shifts up to 6 pixels on a 4K screen each hour; a small margin keeps the whole picture visible' },
-      { id: 'reset', name: 'Reset', type: 'action' }
+      { id: 'reset', name: 'Reset art settings', type: 'action',
+        note: 'Resets this picture, the default frame and the slideshow. Other pictures keep their settings.' }
     ];
     api = F.controls.render(controlsEl, specs, function (id, value) {
       if (id === 'reset') {
@@ -371,6 +376,10 @@ window.framed = window.framed || {};
   // The launcher's miniature uses the same renderer, painting the current picture directly
   // in that picture's own remembered look.
   F.art = {
+    openSettings: function () {
+      fromSettings = true;
+      F.router.go('art');
+    },
     styles: function () { return JSON.parse(JSON.stringify(STYLES)); },
     paintInto: function (st, fr, im) {
       var item = F.slideshow.current();
@@ -386,13 +395,23 @@ window.framed = window.framed || {};
   window.addEventListener('framed:library', function () {
     picturesDirty = true;
     if (panelOpen) {
+      var picking = picturesEl.contains(document.activeElement);
       buildPictures();
-      F.nav.setScope(panel, { remember: false, initial: currentPick() });
+      if (picking) {
+        F.nav.setScope(panel, { remember: false, initial: currentPick() });
+      }
     }
     if (!el.hidden) apply();
   });
 
   corner.addEventListener('click', openPanel);
+  el.addEventListener('focusin', function () {
+    if (!panelOpen && !el.hidden) showChrome();
+  });
+  stage.addEventListener('click', function () {
+    if (panelOpen) closePanel(); else showChrome();
+  });
+  el.addEventListener('mousemove', function () { if (!panelOpen) showChrome(); });
   window.addEventListener('resize', layout);
 
   F.router.register('art', {
@@ -410,7 +429,7 @@ window.framed = window.framed || {};
         if (h !== driftHour) { driftHour = h; applyDrift(); }
       }, 60000);
       F.nav.setScope(el, { initial: corner, remember: false });
-      showChrome(3000);
+      if (fromSettings) openPanel(); else showChrome(3000);
       // pick up pictures dropped in the remote folder since boot: refetch the
       // manifest now and once a minute while art is showing
       F.library.reload();
@@ -419,10 +438,12 @@ window.framed = window.framed || {};
     },
     leave: function () {
       if (window.__tvBridge && window.__tvBridge.setArtActive) window.__tvBridge.setArtActive(false);
+      fromSettings = false;
       F.slideshow.pause(); closePanel(); clearTimeout(chromeTimer); clearInterval(driftTimer); clearInterval(libraryTimer);
     },
     back: function () {
       if (panelOpen) { closePanel(); return true; }
+      if (fromSettings) { F.router.go('settings'); return true; }
       return false;
     },
     onKey: function (e) {
@@ -436,8 +457,9 @@ window.framed = window.framed || {};
         return true;
       }
       if (e.keyCode === KEY.UP || e.keyCode === KEY.DOWN) {
-        showChrome(2500); // reveal the corner affordance
-        return false;
+        showChrome(2500);
+        F.nav.focus(corner);
+        return true;
       }
       return false;
     }

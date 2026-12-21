@@ -31,7 +31,8 @@ window.framed = window.framed || {};
   var playedEl = document.getElementById('mp-played');
   var spanEl = document.getElementById('mp-span');
   var previewEl = document.getElementById('mp-preview');
-  var tipEl = document.getElementById('mp-tip');
+  var toggleBtn = document.getElementById('mp-toggle');
+  var band = root.querySelector('.player__band');
   var tipDeltaEl = document.getElementById('mp-tip-delta');
   var headEl = document.getElementById('mp-head');
   var exitBtn = document.getElementById('mp-exit');
@@ -45,7 +46,7 @@ window.framed = window.framed || {};
   function stripReturnTarget() {
     return lastStripAction.hidden || lastStripAction.disabled ? optionsBtn : lastStripAction;
   }
-  [subsBtn, speedBtn, soundBtn, optionsBtn, nextBtn, exitBtn].forEach(function (button) {
+  [toggleBtn, subsBtn, speedBtn, soundBtn, optionsBtn, nextBtn, exitBtn].forEach(function (button) {
     button.addEventListener('focus', function () { lastStripAction = button; });
   });
   var legendEl = document.getElementById('mp-legend');
@@ -139,12 +140,13 @@ window.framed = window.framed || {};
   function paintLine() {
     stateEl.textContent = chromeOn() ? (STATE_WORDS[state] || '') : '';
     nextBtn.hidden = !nextEp;
+    toggleBtn.querySelector('.act__name').textContent = eng.paused() ? 'Play' : 'Pause';
     var legend;
     if (scrub === 'active') legend = '<span class="legend__item"><span class="key">OK</span> Jump</span><span class="legend__item"><span class="key">Back</span> Cancel</span>';
     else if (!chromeOn()) legend = '<span class="legend__item"><span class="key">OK</span> Pause</span><span class="legend__item"><span class="key">◂ ▸</span> Skip</span>';
     else if (document.activeElement === timeline) legend = '<span class="legend__item"><span class="key">OK</span> ' + (eng.paused() ? 'Play' : 'Pause') + '</span><span class="legend__item"><span class="key">◂ ▸</span> ±10 s · hold skips farther</span><span class="legend__item"><span class="key">▾</span> ' + stripReturnTarget().querySelector('.act__name').textContent + '</span>';
     else legend = '<span class="legend__item"><span class="key">OK</span> Choose</span><span class="legend__item"><span class="key">▴</span> Timeline</span>';
-    if (scrub !== 'active') legend += '<span class="legend__item"><span class="key">Back</span> Exit player</span>';
+    if (scrub !== 'active') legend += '<span class="legend__item"><span class="key">Back</span> Hide controls</span>';
     legendEl.innerHTML = legend;
   }
 
@@ -164,7 +166,6 @@ window.framed = window.framed || {};
       previewEl.style.left = pct(scrubTarget) + '%';
       spanEl.style.left = Math.min(p, pct(scrubTarget)) + '%';
       spanEl.style.width = Math.abs(pct(scrubTarget) - p) + '%';
-      tipEl.style.left = pct(scrubTarget) + '%';
       var delta = Math.round(scrubTarget - t);
       tipDeltaEl.textContent = (delta >= 0 ? '+' : '−') + fmt(Math.abs(delta));
     }
@@ -190,11 +191,18 @@ window.framed = window.framed || {};
     settleTimer = setTimeout(commitScrub, themeMs('--fr-scrub-settle', 800));
     paintTimeline(); paintLine();
   }
+  function seekTo(target) {
+    if (!dur() || (eng.kind === 'video' && (!video.seekable.length || video.seekable.end(video.seekable.length - 1) <= 0))) {
+      F.toast('Seeking is unavailable for this video', 'info');
+      return;
+    }
+    eng.seek(target);
+  }
   function commitScrub() {
     clear(settleTimer);
     if (scrub !== 'active') return;
     scrub = 'idle'; attr('scrub', 'idle');
-    eng.seek(scrubTarget);
+    seekTo(scrubTarget);
     paintTimeline(); paintLine(); showChrome();
   }
   function cancelScrub() {
@@ -206,7 +214,31 @@ window.framed = window.framed || {};
   }
 
   timeline.addEventListener('framed:adjust', function (e) { scrubStep(e.detail.delta, e.detail.fast); });
-  timeline.addEventListener('click', function () { toggle(); });
+  timeline.addEventListener('click', function (e) {
+    // OK still toggles play. A direct click seeks to the indicated time.
+    if (!e.detail) { toggle(); return; }
+    var bounds = timeline.getBoundingClientRect();
+    if (!bounds.width) return;
+    cancelScrub();
+    seekTo(dur() * Math.max(0, Math.min(1, (e.clientX - bounds.left) / bounds.width)));
+    paintTimeline();
+    showChrome();
+  });
+  toggleBtn.addEventListener('click', toggle);
+  root.addEventListener('mousemove', function () {
+    if (panel === 'closed' && (state === 'playing' || state === 'paused')) {
+      if (!chromeOn()) showChrome();
+      else if (hideTimer) {
+        clear(hideTimer);
+        hideTimer = setTimeout(hideChrome, themeMs('--fr-chrome-linger', 5000));
+      }
+    }
+  });
+  root.addEventListener('click', function (e) {
+    if (e.target.closest('button, .panel, .player__veil, .player__band')) return;
+    if (closePanel()) return;
+    if (state === 'playing' || state === 'paused') { showChrome(); toggle(); }
+  });
   timeline.addEventListener('focus', paintLine);
   timeline.addEventListener('blur', paintLine);
 
@@ -305,7 +337,7 @@ window.framed = window.framed || {};
   }
   function chromeShowForce() { chrome = 'hidden'; hideTimer = 0; showChrome(); }
   function focusFirstVeil() {
-    if (!veilGo.hidden) F.nav.focus(veilGo);
+    if (!veilGo.hidden) F.nav.setScope(veilEl, { remember: false, initial: veilGo });
   }
 
   video.addEventListener('play', function () { if (state !== 'refused' && !eng.paused()) setState('playing'); });
@@ -537,7 +569,12 @@ window.framed = window.framed || {};
   function liftCues() { applySubPosition(); }
   function lowerCues() { applySubPosition(); }
   function applySubPosition() {
-    var bottom = Math.max(subPosition(), chrome === 'shown' ? 22 : 0);
+    var bottom = subPosition();
+    if (chrome === 'shown') {
+      // Long track labels and large type can wrap the strip onto another line.
+      var clearance = root.clientHeight ? Math.ceil(100 * band.offsetHeight / root.clientHeight) + 1 : 0;
+      bottom = Math.max(bottom, 22, Math.min(80, clearance));
+    }
     if (subsOverlayEl) subsOverlayEl.style.bottom = bottom + '%';
     var tracks = video.textTracks;
     for (var i = 0; i < tracks.length; i++) {
@@ -551,6 +588,12 @@ window.framed = window.framed || {};
         } catch (e) { /* cue is gone */ }
       }
     }
+  }
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () {
+      if (root.clientHeight && chromeOn()) applySubPosition();
+    }).observe(band);
   }
 
   /* ---------- sound (DTS is the silent killer) ---------- */
@@ -728,9 +771,8 @@ window.framed = window.framed || {};
     panelEl.hidden = false;
     panelEl.setAttribute('tabindex', '-1');
     buildDrawer();
-    var target = focusId ? panelEl.querySelector('[data-control-id="' + focusId + '"]') : null;
+    var target = focusId ? panelEl.querySelector('[data-control-id="' + focusId + '"]') : panelEl.querySelector('.control:not([hidden])');
     F.nav.setScope(panelEl, { remember: false, initial: target });
-    if (!panelEl.querySelector('[data-focusable]')) F.nav.focus(panelEl);
     paintLine();
   }
   function closePanel() {
@@ -778,6 +820,7 @@ window.framed = window.framed || {};
     stream = s;
     clearTimers();
     state = 'starting';
+    F.nav.setScope(root, { remember: false, initial: timeline });
     silentWarned = false;
     savedOnce = false;
     audioRestored = false;
@@ -839,8 +882,6 @@ window.framed = window.framed || {};
         }
       } else if (ctx.episodes && ctx.episodes.length > 1 && !ctx.episodeId) nextEp = ctx.episodes[1];
       nextBtn.hidden = !nextEp;
-      F.nav.setScope(root, { remember: true });
-      F.nav.focus(timeline);
       // another playable source exists? the refused veil offers it
       if (ctx.streams && ctx.streams.length) {
         for (var j = 0; j < ctx.streams.length; j++) {
@@ -868,6 +909,7 @@ window.framed = window.framed || {};
       return true;
     },
     onKey: function (e) {
+      if (state === 'ended' || state === 'refused') return false;
       var name = e.key || '';
       if (e.keyCode === 404 || name.toLowerCase() === 'c') {
         if (panel === 'open') closePanel(); else openPanel(null);
@@ -879,17 +921,7 @@ window.framed = window.framed || {};
       if (name === 'MediaStop' || e.keyCode === 413) { F.router.back(); return true; }
       if (name === 'MediaRewind' || e.keyCode === 412) { scrubStep(-1, false); return true; }
       if (name === 'MediaFastForward' || e.keyCode === 417) { scrubStep(1, false); return true; }
-      if (panel === 'open') {
-        // Horizontal keys only change this row, even at its first/last value.
-        if (e.keyCode === 37 || e.keyCode === 39) {
-          var row = document.activeElement;
-          if (panelEl.contains(row) && row.hasAttribute('data-adjust')) {
-            row.dispatchEvent(new CustomEvent('framed:adjust', { detail: { delta: e.keyCode === 37 ? -1 : 1, fast: e.repeat, handled: true }, bubbles: true }));
-          }
-          return true;
-        }
-        return false;
-      }
+      if (panel === 'open') return false;
       if (F.nav.isBackKey(e)) return false; // router.back() handles the matrix
       if (e.keyCode === 13) { // OK — before nav turns it into a click
         if (scrub === 'active') { commitScrub(); return true; }

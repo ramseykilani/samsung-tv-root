@@ -25,7 +25,7 @@ html[data-theme="mhach"] {
   /* ---- ink: bone-pale ---- */
   --fr-color-text: #E0DFD7;
   --fr-color-text-muted: #ABA99C;
-  --fr-color-text-faint: #777669;
+  --fr-color-text-faint: #A09F92;
 
   /* ---- lines ---- */
   --fr-color-border: #344246;
@@ -37,9 +37,9 @@ html[data-theme="mhach"] {
    * breach only for refusals. Nothing else carries colour. */
   --fr-color-focus: #72AC99;           /* charge */
   --fr-color-focus-text: #9CC9BA;      /* charge, text-safe */
-  --fr-color-selected: #8143AD;        /* seal */
+  --fr-color-selected: #B885D9;        /* seal */
   --fr-color-selected-text: #C7A3E0;   /* seal, text-safe */
-  --fr-color-disabled: #4A5D64;
+  --fr-color-disabled: #839194;
   --fr-color-error: #A83841;           /* breach */
   --fr-color-ok: #72AC99;
   --fr-color-info: #4A5D64;
@@ -48,7 +48,7 @@ html[data-theme="mhach"] {
   --fr-focus-scale: 1;                 /* Mhach does not grow; it is already exact */
   --fr-focus-gap: 0.8rem;              /* poster cursor: a charge rule held off the image, like a frame's reveal */
   --fr-color-focus-dim: #536E65;       /* charge-dim: the cursor on something that can't be acted on */
-  --fr-recede: 0.55;                   /* the rest of a poster wall while one poster has the cursor */
+  --fr-recede: 0.78;                   /* the rest of a poster wall while one poster has the cursor */
 
   /* ---- art frame tones (read by js/screens/art.js) ---- */
   --fr-frame-dark: #12191C;
@@ -85,6 +85,12 @@ html[data-theme="mhach"] {
   --fr-space-9: 14.4rem;
   --fr-gutter: 14.4rem;                /* screen side margin */
   --fr-panel-width: 72rem;
+  --fr-target: max(44px, 6.4rem);
+  --fr-option-width: 8rem;
+  --fr-keyboard-width: 124rem;
+  --fr-option-ground: #303D40;
+  --fr-selected-ground: #3F334B;
+  --fr-press-opacity: 0.75;
   --fr-home-art-width: 108rem;         /* launcher miniature of the Art screen (16:9) */
   /* The black that disappears into the TV's own bezel (sRGB level 5, found with the bezel test card;
    * tools/slim_frames.py BEZEL_BLACK renders the frames' flat face at the same level) */
@@ -94,7 +100,7 @@ html[data-theme="mhach"] {
   --fr-tv-body-h: 708.66;
   --fr-tv-bezel-side: 14.14;
   --fr-tv-bezel-tb: 14.38;
-  --fr-home-art-recede: 0.45;          /* how far it dims while another app is focused */
+  --fr-home-art-recede: 0.22;          /* how far it dims while another app is focused */
 
   /* ---- shape & motion: the pyramid does not forgive curves; motion cuts ---- */
   --fr-brightness-width: 40rem;

@@ -62,11 +62,11 @@ framed/
 | Route | What | Keys |
 |---|---|---|
 | `#/launcher` (default, home) | App list: Watch · YouTube · PC · Art · Settings (+ art miniature) | ▴ ▾ move · OK open · Back does nothing |
-| `#/art` | Fullscreen picture in a frame, filling the screen; no chrome | ◂ ▸ previous/next picture · `p` / MediaPlayPause slideshow on/off · ▴ ▾ reveal the corner affordance; OK on it (or `s`) opens the settings panel · Back closes the panel, Back again → home |
-| `#/settings` | Home art · Theme · About | ▴ ▾ row · ◂ ▸ adjust · Back → home |
+| `#/art` | Fullscreen picture in a frame, filling the screen; no chrome | ◂ ▸ previous/next picture · `p` / MediaPlayPause slideshow on/off · ▴ ▾ reveal Adjust art · OK or `s` opens the panel · Back closes it, then returns to the previous screen |
+| `#/settings` | Live home preview · Theme · Art settings · About | ▴ ▾ row · ◂ ▸ adjust · Back → home |
 | `#/media` | Watch home, modelled on Stremio: **Board** (Continue + My List rows, then a row per catalog), Browse (one catalog, paged, with its genre filter), My List (sortable, type-filtered), Continue, Addons; Search over all of it | ▴ ▾ browse · ◂ ▸ switch catalog/shelf/filter · OK open · red (`s`) save · green (`w`) mark watched · Back clears search, then → home |
 | `#/media-item` | Detail: backdrop, poster, title, year/genres/rating/cert/country, cast & director, description, Save/Resume/Mark watched/Dismiss actions, episodes (series), stream list with quality tags | ▴ ▾ move · OK act / play (or quiet refusal for unplayable sources) · Back → browse |
-| `#/media-play` | Playback on the native HTML5 `<video>`, resuming at the saved position; next-episode popup + source selection for series | OK play/pause · ◂ −10 s · ▸ +30 s · ▴ ▾ ∓60 s · green (`c`) playback panel (speed · subtitles · audio · autoplay) · media keys · Back closes visible controls first, then → detail (position kept) |
+| `#/media-play` | Playback on the native HTML5 `<video>`, resuming at the saved position; next-episode popup + source selection for series | OK on timeline plays or pauses · ◂ ▸ skip 10 s, hold for larger jumps · ▾ opens the action strip · green (`c`) playback panel (speed · subtitles · audio · autoplay) · media keys · Back closes visible controls first, then → detail (position kept) |
 
 Art options are persisted **per picture** in `localStorage["framed.artPer"]`; the most
 recent look in `localStorage["framed.art"]` is the default for pictures without their own
@@ -199,7 +199,7 @@ var MEDIA_ADDONS = [
   un-saving the title.
 - **Addons shelf:** Stremio's Addons page, TV edition — installed addons with manifest
   version/resources, install by manifest URL (typed on the same on-screen keyboard),
-  remove customs, disable/restore built-ins. The installed set persists in
+  remove custom addons or disable and restore built-ins. Removing or disabling an addon requires confirmation. The installed set persists in
   `framed.media { customAddons, disabledAddons }`; `addons.local.json` still works for
   secret-bearing URLs and is applied on top.
 - **Player menus:** Subtitles, Speed, and Sound each open a dedicated popup. Left/Right
@@ -457,12 +457,20 @@ Open `index.html` directly (file://) or serve the folder:
 cd framed && python3 -m http.server 8765   # http://localhost:8765/
 ```
 
-In value controls throughout the app, Left/Right applies a change and OK confirms the current value without advancing it.
+Use the arrow keys as a D-pad, Enter for OK and Escape for Back. Tab and Shift+Tab
+move within the active screen or dialog. Left and Right adjust values and stop at
+the limits. OK keeps the current value. You can also click an option or slider directly.
 
-Arrow keys = d-pad, Enter = OK, Backspace/Escape = Back, `s` toggles the art panel; on the art
-screen with the panel closed, ◂ ▸ step pictures and `p` toggles the slideshow. The authoring
-canvas is 1920×1080 logical — `1rem = 100vw / 192` (10 px at 1920), so the UI scales with the
-window; tiles are 36 rem (360 px logical), all text ≥ 2.8 rem (28 px logical).
+- **Art** opens from the home picture or the Art menu entry. Move the pointer or press
+  Up or Down to reveal controls. Press `s` to toggle the panel and `p` to toggle the slideshow.
+- **Search** accepts typing and paste. Backspace deletes a character and Enter submits
+  typed text. With the D-pad, select each key with OK and choose Search when ready.
+- **Playback** supports clicking the video to play or pause and clicking the timeline to
+  seek when the server supports it. Back hides the controls before leaving playback.
+
+The app scales its 1920×1080 canvas to fit the window. Run `node tests/test_framed_ux.js`
+from the repository root with Playwright and Chromium to check navigation, layout,
+pointer controls and playback using the bundled demo.
 
 ## Replacing the theme (for the design session)
 

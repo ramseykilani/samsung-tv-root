@@ -35,7 +35,12 @@ window.framed = window.framed || {};
       row.setAttribute('data-focusable', '');
       row.setAttribute('tabindex', '-1');
       row.setAttribute('data-control-id', spec.id);
-      row.setAttribute('role', spec.type === 'action' ? 'button' : 'group');
+      row.setAttribute('role', spec.type === 'action' ? 'button' : spec.type === 'range' ? 'slider' : 'group');
+      row.setAttribute('aria-label', spec.name);
+      if (spec.type === 'range') {
+        row.setAttribute('aria-valuemin', spec.min);
+        row.setAttribute('aria-valuemax', spec.max);
+      }
       if (spec.type !== 'action') row.setAttribute('data-adjust', 'horizontal');
       if (spec.hidden) row.hidden = true;
       if (spec.gated) row.setAttribute('data-gated', 'true');
@@ -64,7 +69,9 @@ window.framed = window.framed || {};
         track.appendChild(bar);
         state.fill = fill; state.thumb = thumb;
         bar.addEventListener('click', function (e) {
+          if (spec.gated || spec.fault) return; // let the row explain or retry
           e.stopPropagation();
+          F.nav.focus(row, { noScroll: true });
           var r = bar.getBoundingClientRect();
           var t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
           commit(state, snap(spec, spec.min + t * (spec.max - spec.min)));
@@ -82,8 +89,12 @@ window.framed = window.framed || {};
           } else {
             o.textContent = opt.label;
           }
-          if (opt.disabled) o.setAttribute('data-disabled', 'true');
+          if (opt.disabled) o.disabled = true;
           o.addEventListener('click', function (e) {
+            if (spec.gated || spec.fault) {
+              F.nav.focus(row, { noScroll: true });
+              return;
+            }
             e.stopPropagation();
             F.nav.focus(row, { noScroll: true });
             commit(state, opt.value);
@@ -98,7 +109,7 @@ window.framed = window.framed || {};
 
       row.addEventListener('framed:adjust', function (e) {
         if (spec.gated) { onChange(spec.id, state.value, spec, { rejected: true }); return; }
-        if (!adjust(state, e.detail.delta, e.detail.fast)) e.detail.handled = false;
+        adjust(state, e.detail.delta, e.detail.fast);
       });
       row.addEventListener('click', function () {
         if (spec.gated) { onChange(spec.id, state.value, spec, { rejected: true }); return; }
@@ -118,8 +129,6 @@ window.framed = window.framed || {};
       return Math.max(spec.min, Math.min(spec.max, v));
     }
 
-    // Returns whether the key actually changed (or was consumed by) the row; a
-    // no-op at the row's limit lets the nav engine fall through to spatial move.
     function adjust(state, delta, fast) {
       var spec = state.spec;
       if (spec.type === 'range') {
@@ -129,14 +138,9 @@ window.framed = window.framed || {};
       } else if (spec.type === 'choice' || spec.type === 'swatch') {
         var opts = spec.options, n = opts.length;
         var idx = indexOf(opts, state.value);
-        for (var k = 1; k <= n; k++) {
-          var j = idx + delta * k;
-          if (j < 0 || j >= n) return false;
-          if (opts[j].disabled) {
-            onChange(spec.id, opts[j].value, spec, { rejected: true });
-            return true;
-          }
-          return commit(state, opts[j].value);
+        if (!delta) return false;
+        for (var j = idx + delta; j >= 0 && j < n; j += delta) {
+          if (!opts[j].disabled) return commit(state, opts[j].value);
         }
       }
       return false;
@@ -152,6 +156,12 @@ window.framed = window.framed || {};
       state.value = v;
       paint(state);
       onChange(state.spec.id, v, state.spec);
+      // A long language or genre list can be taller than its scrollport.
+      var row = document.activeElement;
+      if (row && row.getAttribute('data-control-id') === state.spec.id) {
+        var selected = row.querySelector('[data-selected="true"]');
+        if (selected) selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
       return true;
     }
 
@@ -163,11 +173,14 @@ window.framed = window.framed || {};
         state.thumb.style.left = (t * 100) + '%';
         state.valueEl.textContent = spec.format ? spec.format(state.value) : (state.value + (spec.unit || ''));
         state.row.setAttribute('aria-valuenow', state.value);
+        state.row.setAttribute('aria-valuetext', state.valueEl.textContent);
       } else if (spec.type === 'choice' || spec.type === 'swatch') {
         var cur = spec.options[indexOf(spec.options, state.value)];
         state.valueEl.textContent = cur ? cur.label : '';
         for (var i = 0; i < state.optEls.length; i++) {
-          state.optEls[i].setAttribute('data-selected', String(spec.options[i].value === state.value));
+          var selected = String(spec.options[i].value === state.value);
+          state.optEls[i].setAttribute('data-selected', selected);
+          state.optEls[i].setAttribute('aria-pressed', selected);
         }
       }
     }

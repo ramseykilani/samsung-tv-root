@@ -14,7 +14,21 @@ window.framed = window.framed || {};
   var clock = document.getElementById('mast-clock');
   var date = document.getElementById('mast-date');
   var artPreview = document.getElementById('home-art');
+  var home = artPreview.parentElement;
   var clockTimer;
+
+  // Share the live miniature with Settings so the preview matches the launcher.
+  F.homePreview = function (container) {
+    if (artPreview.parentElement !== container) {
+      container.appendChild(artPreview);
+      artPreview.setAttribute('aria-label', container === home ? 'Open Art' : 'Open Art settings');
+    }
+    paintArt();
+  };
+  artPreview.addEventListener('click', function () {
+    if (F.router.current() === 'settings') F.art.openSettings();
+    else F.router.go('art');
+  });
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -34,7 +48,7 @@ window.framed = window.framed || {};
   // the miniature brightens while Art is the focused app (the house lights come up on it)
   el.addEventListener('focusin', function (e) {
     var tile = e.target instanceof Element ? e.target.closest('.tile') : null;
-    artPreview.classList.toggle('is-lit', !!tile && tile.getAttribute('data-app') === 'art');
+    artPreview.classList.toggle('is-lit', e.target === artPreview || (!!tile && tile.getAttribute('data-app') === 'art'));
   });
   window.addEventListener('resize', function () { if (!el.hidden) paintArt(); });
 
@@ -44,7 +58,7 @@ window.framed = window.framed || {};
     var app = tile.getAttribute('data-app');
     if (tile.getAttribute('data-kind') === 'screen') F.router.go(app);
     else {
-      var label = tile.querySelector('.tile__name');
+      var label = tile.querySelector('.tile__label');
       var name = (label && label.textContent) || app;
       try {
         var p = window.__tvBridge.launch(EXTERNAL_APP_IDS[app] || app);
@@ -65,7 +79,7 @@ window.framed = window.framed || {};
     el: el,
     enter: function () {
       tick();
-      paintArt();
+      F.homePreview(home);
       clearInterval(clockTimer);
       clockTimer = setInterval(tick, 15000);
       F.nav.setScope(el);
