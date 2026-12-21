@@ -68,6 +68,8 @@ const { chromium } = require('playwright');
     assert.equal(await page.evaluate(() => started.ctx.streams.length),1);
     await page.evaluate(() => screens['media-item'].enter());
     assert.ok(await page.locator('.src:focus').count(), 'returning restores the chosen episode source');
+    await page.evaluate(() => screens['media-item'].back());
+    assert.equal(await page.locator('.ep:focus .ep__title').textContent(), 'Return');
     // The real player must hand off to the detail picker without selecting a source.
     await page.addScriptTag({path:path.join(base,'js/engine.js')});
     await page.addScriptTag({path:path.join(base,'js/screens/media-play.js')});
@@ -91,6 +93,15 @@ const { chromium } = require('playwright');
       screens['media-item'].enter();
     });
     assert.equal(await page.locator('.ep[data-open="true"] .ep__title').textContent(),'Return');
+    // A slow source response must respect a move to the watched action.
+    await page.evaluate(() => {
+      framed.media.streams = (type, id, done) => { window.finishSources = done; };
+      framed.nav.focus(document.querySelector('.ep[data-open="true"]'));
+    });
+    await remote('OOR');
+    assert.ok(await page.locator('.ep-watch:focus').count());
+    await page.evaluate(() => finishSources([source]));
+    assert.ok(await page.locator('.ep-watch:focus').count(), 'late sources must not steal focus');
     console.log('Episode controls: per-episode watched state, retained sources, expanded descriptions, season selection and next-episode picker passed.');
   } finally {await browser.close();}
 })().catch(e => {console.error(e); process.exitCode=1;});

@@ -318,7 +318,7 @@ window.framed = window.framed || {};
     openEp = v;
     renderEpisodes();
     paintPlay();
-    loadStreams(true); // cursor follows into the episode's first playable source
+    loadStreams(openRow); // Follow the source only while this episode still has focus.
   }
 
   /* ---------- sources ---------- */
@@ -470,7 +470,7 @@ window.framed = window.framed || {};
     paintPlay();
   }
 
-  function loadStreams(focusSource) {
+  function loadStreams(focusOrigin) {
     var token = ++loadToken;
     loaded = false;
     streams = []; firstPlayable = null;
@@ -497,7 +497,7 @@ window.framed = window.framed || {};
       }
       // Addons answered (or none had the stream resource): show what we got.
       renderSources();
-      if (focusSource) {
+      if (focusOrigin && document.activeElement === focusOrigin) {
         var target = container() && container().querySelector('.src[data-playable="true"]');
         if (target) F.nav.focus(target);
       }
@@ -563,12 +563,16 @@ window.framed = window.framed || {};
           }
         }
         // Series need streams loaded after meta determines the episode.
-        if (isSeries()) loadStreams(!!cur.episodeId);
+        if (isSeries()) loadStreams(cur.episodeId ? playBtn : null);
       });
       // Non-series: stream id does not depend on meta, so start immediately in parallel.
       if (it.type !== 'series') loadStreams(false);
     },
     back: function () {
+      if (openRow && epSourcesEl && epSourcesEl.contains(document.activeElement)) {
+        F.nav.focus(openRow);
+        return true;
+      }
       F.router.go('media');
       return true;
     },

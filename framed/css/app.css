@@ -51,7 +51,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .tiles { display: flex; flex-direction: column; margin-left: calc(var(--fr-space-5) * -1); }
 .tile {
   position: relative; display: block; padding: var(--fr-space-2) var(--fr-space-5);
-  color: var(--fr-color-text-faint);
+  color: var(--fr-color-text-muted);
   border-radius: var(--fr-radius);
 }
 .tile:focus::after {
@@ -359,7 +359,7 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
 .media-browse { --poster-gap: var(--fr-space-5); flex: 1; overflow-y: auto; padding: var(--fr-space-4) var(--fr-gutter) var(--fr-space-8); scrollbar-width: none; }
 .media-browse::-webkit-scrollbar { display: none; }
 .media-status { margin-top: 0; }
-.media-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--fr-space-6) var(--poster-gap); margin-top: var(--fr-space-5); }
+.media-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--fr-space-6) var(--poster-gap); margin-top: var(--fr-space-5); }
 .media-card {
   display: flex; flex-direction: column; padding: 0; text-align: left; min-width: 0;
   /* no transition: animating opacity on every card made each d-pad step repaint the wall */
@@ -375,11 +375,11 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
   scroll-margin-top: var(--fr-space-4); scroll-margin-bottom: var(--fr-space-4);
 }
 /* one line each, by nowrap + ellipsis: -webkit-line-clamp is on the risk list */
-.media-card__title, .media-card__sub { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.media-card__title, .media-card__sub { display: block; width: 100%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .media-card__title { margin-top: var(--fr-space-3); font-size: var(--fr-font-size-body); line-height: 1.25; color: var(--fr-color-text-muted); }
 .media-card__sub { font-family: var(--fr-font-display); font-style: italic; font-size: var(--fr-font-size-body); line-height: 1.25; color: var(--fr-color-text-muted); }
 .media-card:focus .media-card__poster, .media-card.is-focused .media-card__poster { outline-color: var(--fr-color-focus); }
-.media-card:focus .media-card__title, .media-card.is-focused .media-card__title { color: var(--fr-color-text); }
+.media-card:focus .media-card__title, .media-card.is-focused .media-card__title { color: var(--fr-color-focus-text); font-weight: var(--fr-font-weight-strong); }
 /* recede: .has-cursor is set by media.js on focusin/focusout of the grid (works everywhere);
  * :focus-within is kept as its own rule so an engine without it drops only that line. */
 .media-grid.has-cursor .media-card__poster { opacity: var(--fr-recede); }
@@ -445,6 +445,13 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
   border-bottom: var(--fr-border-width) solid var(--fr-color-border-strong);
   font-family: var(--fr-font-display); font-size: var(--fr-font-size-heading); color: var(--fr-color-text);
 }
+.media-overlay.is-typing { align-items: flex-start; }
+.is-typing .media-keys > :not(input) { display: none; }
+.media-keys__input {
+  width: 100%; padding: var(--fr-space-3); font: inherit; font-size: var(--fr-font-size-heading);
+  color: var(--fr-color-text); background: var(--fr-color-surface);
+  border: var(--fr-border-width) solid var(--fr-color-focus);
+}
 /* The top row has two columns per action. Focus starts on the first letter. */
 .media-keys__grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: var(--fr-space-2); }
 .media-key {
@@ -461,7 +468,9 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
   outline: var(--fr-focus-ring-width) solid var(--fr-color-focus); outline-offset: 0; box-shadow: none;
 }
 .media-key--chip { max-width: 100%; text-overflow: ellipsis; overflow: hidden; padding-inline: var(--fr-space-3); }
-.media-status, .media-addon, .media-row__title, .media-detail__info, .veil, .player__sub-line { overflow-wrap: anywhere; }
+.media-status, .media-addon, .media-row__title, .media-detail__info, .veil, .player__sub-line,
+.ep__meta, .src__q, .src__size, .src__flag { overflow-wrap: break-word; overflow-wrap: anywhere; }
+.ep__title, .ep__meta, .src__name, .src__q, .src__size { min-width: 0; }
 
 /* ---------- media: detail ----------
  * Poster left; on the right the title, one filled Play, the viewer's own quiet actions, then

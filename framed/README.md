@@ -229,8 +229,9 @@ var MEDIA_ADDONS = [
   episode rows show % watched, and series reopen on the episode holding the resume point.
   Series detail lists `meta.videos` as episodes in season/episode order and loads streams
   per episode id.
-- **Search:** the Search button opens an on-screen keyboard (typed by d-pad; a physical
-  keyboard works too). `F.media.search()` asks one `search`-capable catalog per addon+type
+- **Search** opens a compact grid for the D-pad. Choose **TV keyboard** in the top row
+  for native text entry. Done submits the title and Back returns to the grid with your text.
+  A physical keyboard also works, including Backspace. `F.media.search()` asks one `search`-capable catalog per addon+type
   via the protocol extra (`/catalog/<type>/<id>/search=<q>.json`) and fetches + title-filters
   the rest locally — including the bundled demo — so search works offline. Back clears it.
 - **Degraded path is identical to `library.js`:** every request is XHR with a timeout

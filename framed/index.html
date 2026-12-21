@@ -134,6 +134,7 @@
       <!-- on-screen keyboard: the remote has no text entry, so search is typed by d-pad -->
       <div class="media-overlay" id="media-keys" role="dialog" aria-modal="true" hidden>
         <div class="media-keys">
+          <input id="media-input" class="media-keys__input" type="text" aria-label="Search titles" enterkeyhint="search" autocomplete="off" hidden>
           <div class="media-keys__query" id="media-query" aria-live="polite"></div>
           <div class="media-keys__grid" id="media-keys-grid"></div>
           <div class="media-keys__history" id="media-key-history"></div>

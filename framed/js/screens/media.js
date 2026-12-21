@@ -77,6 +77,7 @@ window.framed = window.framed || {};
       bits.push(leftWords(p));
       return bits.join(' · ');
     }
+    if (it.type === 'movie' || it.type === 'series') bits.push(it.type === 'movie' ? 'Movie' : 'Series');
     if (it.year) bits.push(it.year);
     if (F.media.isSaved(it.type, it.id)) bits.push('In My List');
     if (F.media.isWatched(it.type, it.id)) bits.push('Watched');
@@ -228,6 +229,7 @@ window.framed = window.framed || {};
 
   function paintPage() {
     clearSkeletons();
+    var fromMore = document.activeElement === moreBtn;
     var firstNew = null;
     var end = Math.min(rendered + PAGE, entries.length);
     if (returnItem && !rendered) {
@@ -244,9 +246,7 @@ window.framed = window.framed || {};
     rendered = end;
     var cat = cats[F.media.picked()];
     moreBtn.hidden = !(rendered < entries.length || (view === 'browse' && !query && cat && cat.pageable));
-    // the More button was just used and hid itself: keep the cursor in the grid
-    if (moreBtn.hidden && firstNew && document.activeElement !== firstNew &&
-        (!document.activeElement || document.activeElement === document.body || document.activeElement === moreBtn)) {
+    if (fromMore && firstNew) {
       F.nav.focus(firstNew);
     }
     if (!F.nav.current()) {
@@ -469,7 +469,6 @@ window.framed = window.framed || {};
       if (saved.length) setStatus(saved.length + (saved.length === 1 ? ' title' : ' titles') + ' in My List');
     } else {
       var cont = F.media.continueItems();
-      if (libType !== 'all') cont = cont.filter(function (c) { return c.item.type === libType; });
       showEntries(cont.map(function (c) { return { cat: null, item: c.item }; }),
         'Nothing in progress. Start watching something and it will wait here.');
       if (cont.length) setStatus('Pick up where you left off');
@@ -566,6 +565,7 @@ window.framed = window.framed || {};
 
   function runSearch(q) {
     query = q;
+    moreBtn.textContent = 'More titles';
     paintShelves();
     F.media.pushSearch(q);
     catsEl.hidden = true;
@@ -677,6 +677,40 @@ window.framed = window.framed || {};
   /* ---------- on-screen keyboard (search + addon URL entry) ---------- */
 
   var KEY_ROWS = ['ABCDEFGHIJ', 'KLMNOPQRST', 'UVWXYZ0123', '456789.-/:', '=_|?&%#@+~'];
+  var SEARCH_ROWS = ['ABCDEFGHIJ', 'KLMNOPQRST', 'UVWXYZ0123', "456789.-':"];
+  var input = document.getElementById('media-input');
+
+  function openInput() {
+    input.value = kbText;
+    input.hidden = false;
+    keysEl.classList.add('is-typing');
+    input.focus();
+    input.select();
+  }
+
+  function closeInput() {
+    if (input.hidden) return;
+    input.hidden = true;
+    keysEl.classList.remove('is-typing');
+    if (kbOpen && !el.hidden) F.nav.focus(keysGrid.querySelector('.media-key--input'));
+  }
+
+  input.addEventListener('input', function () {
+    kbText = input.value;
+    paintQuery();
+  });
+  input.addEventListener('blur', closeInput);
+  input.addEventListener('keydown', function (e) {
+    if (e.isComposing || e.keyCode === 229) return;
+    // Samsung IME Done and Cancel, plus physical keyboard Enter and Escape.
+    var done = e.keyCode === 65376 || e.key === 'Enter' || e.keyCode === 13;
+    var cancel = e.keyCode === 65385 || (e.keyCode !== 8 && F.nav.isBackKey(e));
+    if (!done && !cancel) return;
+    e.preventDefault();
+    closeInput();
+    if (done && kbText.trim()) submitKeyboard();
+  });
+
   function paintQuery() {
     queryEl.textContent = kbText || (kbMode === 'addon' ? 'Addon URL (…/manifest.json)' : 'Search titles…');
     queryEl.scrollLeft = queryEl.scrollWidth;
@@ -684,7 +718,8 @@ window.framed = window.framed || {};
 
   function buildKeyboard() {
     keysGrid.innerHTML = '';
-    KEY_ROWS.forEach(function (row) {
+    var rows = kbMode === 'search' ? SEARCH_ROWS : KEY_ROWS;
+    rows.forEach(function (row) {
       for (var i = 0; i < row.length; i++) {
         (function (ch) {
           var b = document.createElement('button');
@@ -705,7 +740,7 @@ window.framed = window.framed || {};
     [[kbMode === 'addon' ? 'Install' : 'Search', submitKeyboard],
      ['Space', function () { kbText += ' '; }], ['Delete', function () { kbText = kbText.slice(0, -1); }],
      ['Clear', function () { kbText = ''; }],
-     ['Shift', function () {
+     kbMode === 'search' ? ['TV keyboard', openInput] : ['Shift', function () {
        kbShift = !kbShift;
        buildKeyboard();
        F.nav.focus(keysGrid.querySelector('[data-selected]'));
@@ -713,6 +748,7 @@ window.framed = window.framed || {};
     ].forEach(function (pair) {
       var b = document.createElement('button');
       b.className = 'media-key media-key--action';
+      if (pair[1] === openInput) b.classList.add('media-key--input');
       if (pair[0] === 'Search' || pair[0] === 'Install') b.classList.add('act--fill');
       b.setAttribute('data-focusable', '');
       b.setAttribute('tabindex', '-1');
@@ -779,7 +815,7 @@ window.framed = window.framed || {};
   }
 
   moreBtn.addEventListener('click', function () {
-    if (view === 'board') { loadBoardCats(loadToken); return; }
+    if (!query && view === 'board') { loadBoardCats(loadToken); return; }
     if (rendered < entries.length) { paintPage(); return; }
     // catalog exhausted locally — addons that declare `skip` can serve another page
     var cat = cats[F.media.picked()];
@@ -820,7 +856,7 @@ window.framed = window.framed || {};
     var now = F.media.toggleSaved(f.entry.cat, f.entry.item);
     if (f.card._subEl) f.card._subEl.textContent = cardSub(f.entry.item);
     F.toast(now ? 'Saved to My List' : 'Removed from My List', now ? 'ok' : 'info');
-    if (view === 'saved' && !now) loadShelf();
+    if (!query && view === 'saved' && !now) loadShelf();
     paintShelves(); // shelf counts in the labels
     return true;
   }
@@ -857,6 +893,7 @@ window.framed = window.framed || {};
       if (!restoring) returnItem = null;
       _returnState = null;
       kbOpen = false;
+      closeInput();
       keysEl.hidden = true;
       var currentAddonsVer = F.media.addonsVersion ? F.media.addonsVersion() : 0;
 
@@ -867,7 +904,7 @@ window.framed = window.framed || {};
       if (restoring && gridEl.children.length > 0 && renderedAddonsVersion === currentAddonsVer &&
           restoring.view === view && (restoring.query || '') === query) {
         paintShelves();
-        var kept = view !== 'board' || syncBoardPersonalRows();
+        var kept = !!query || view !== 'board' || syncBoardPersonalRows();
         if (kept) {
           refreshVisibleCards();
           var targetCard = returnItem ? Array.from(gridEl.querySelectorAll('.media-card')).find(function (card) {
@@ -955,7 +992,16 @@ window.framed = window.framed || {};
       return false; // router takes us home
     },
     onKey: function (e) {
-      if (kbOpen || pendingAddon) return false;
+      if (kbOpen) {
+        if (e.keyCode === 8 || e.key === 'Backspace') {
+          kbText = kbText.slice(0, -1);
+        } else if (e.key && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          kbText += e.key;
+        } else return false;
+        paintQuery();
+        return true;
+      }
+      if (pendingAddon) return false;
       // Once the viewer moves on, late results must not steal the cursor.
       if (e.keyCode >= 37 && e.keyCode <= 40 && shelvesEl.contains(document.activeElement)) {
         wantInitialFocus = false;

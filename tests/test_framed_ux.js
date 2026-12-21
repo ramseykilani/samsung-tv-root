@@ -108,6 +108,48 @@ const { chromium } = require('playwright');
     await page.setViewportSize({width: 1280, height: 720});
     await remote('B');
     await focus('[data-shelf=search]');
+    // A search launched from Board must keep paging results, even after a detail visit.
+    await remote('O');
+    await page.keyboard.type('Testx');
+    await page.keyboard.press('Backspace');
+    assert.equal(await page.textContent('#media-query'), 'Test');
+    await remote('URRRRO');
+    await focus('#media-input');
+    await page.fill('#media-input', 'A long title');
+    await remote('B');
+    await focus('.media-key--input');
+    assert.equal(await page.textContent('#media-query'), 'A long title');
+    await remote('O');
+    await page.evaluate(() => {
+      window.realSearch = framed.media.search;
+      framed.media.search = (query, done) => done(Array.from({length: 54}, (_, i) => ({
+        cat: null, item: {id: 'title' + i, type: 'movie', name: query.repeat(12), year: 2020}
+      })));
+    });
+    await remote('O');
+    await focus('.media-card:first-child');
+    assert.equal(await page.locator('.media-card').count(), 24);
+    assert.equal(await page.textContent('#media-more'), 'More titles');
+    for (const width of [1280, 1920, 3840]) {
+      await page.setViewportSize({width, height: width * 9 / 16});
+      await noOverflow('.media-grid, .media-card');
+      assert.ok(await page.locator('.media-card__title').first().evaluate(title =>
+        title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis'));
+    }
+    await page.setViewportSize({width: 1280, height: 720});
+    await remote('DDDDO');
+    await focus('.media-card:nth-child(25)');
+    assert.equal(await page.locator('.media-card').count(), 48);
+    await remote('RRRO');
+    await focus('#md-play');
+    await remote('B');
+    await focus('.media-card:nth-child(28)');
+    await remote('DDDDO');
+    await focus('.media-card:nth-child(49)');
+    assert.equal(await page.locator('.media-card').count(), 54);
+    await page.evaluate(() => { framed.media.search = window.realSearch; });
+    await remote('B');
+    await focus('[data-shelf=search]');
     await remote('RRRRRO');
     const addon = page.locator('.media-addon').nth(1);
     await addon.waitFor();
@@ -139,7 +181,9 @@ const { chromium } = require('playwright');
     await focus('#md-play');
     await page.evaluate(() => {
       document.getElementById('md-title').textContent = 'A'.repeat(75);
-      document.querySelector('.src__flag').textContent = 'Long track name '.repeat(6);
+      document.querySelector('.src__flag').textContent = 'LongTrackName'.repeat(6);
+      document.querySelector('.src__q').textContent = '2160pHDR10+'.repeat(2);
+      document.querySelector('.src__size').textContent = '12345678901234567890GB';
     });
     await noOverflow('.media-detail, .media-detail__info, .src');
     await remote('O');
