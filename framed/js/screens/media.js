@@ -438,26 +438,45 @@ window.framed = window.framed || {};
 
   /* ---------- library shelves ---------- */
 
-  function buildLibTools() {
-    libEl.hidden = view !== 'saved';
-    if (view !== 'saved') { libEl.innerHTML = ''; return; }
-    F.controls.render(libEl, [
-      { id: 'sort', name: 'Sort', type: 'choice', value: libSort, options: [
-        { value: 'added', label: 'Recently added' }, { value: 'name', label: 'Name' }, { value: 'watched', label: 'Last watched' }] },
-      { id: 'type', name: 'Type', type: 'choice', value: libType, options: [
-        { value: 'all', label: 'All types' }, { value: 'movie', label: 'Movies' }, { value: 'series', label: 'Series' }] }
-    ], function (id, v) {
-      if (id === 'sort') libSort = v; else libType = v;
-      F.store.merge('media', { libSort: libSort, libType: libType }, { catalog: 0 });
-      loadShelf();
-    });
+  var typeGroup = document.getElementById('library-types');
+  var libButtons = libEl.querySelectorAll('button');
+
+  function saveLibraryOptions() {
+    F.store.merge('media', { libSort: libSort, libType: libType }, { catalog: 0 });
+  }
+
+  libEl.addEventListener('click', function (event) {
+    var button = event.target.closest('button');
+    if (!button || button.getAttribute('aria-pressed') === 'true') return;
+    if (button.hasAttribute('data-sort')) libSort = button.getAttribute('data-sort');
+    else libType = button.getAttribute('data-type');
+    saveLibraryOptions();
+    loadShelf();
+  });
+
+  function updateLibraryOptions(saved) {
+    var movies = saved.some(function (it) { return it.type === 'movie'; });
+    var series = saved.some(function (it) { return it.type === 'series'; });
+    libEl.hidden = saved.length < 2;
+    typeGroup.hidden = !movies || !series;
+    if (libType !== 'all' && (typeGroup.hidden || (libType !== 'movie' && libType !== 'series'))) {
+      libType = 'all';
+      saveLibraryOptions();
+    }
+    for (var i = 0; i < libButtons.length; i++) {
+      var button = libButtons[i];
+      var selected = button.getAttribute('data-sort') === libSort || button.getAttribute('data-type') === libType;
+      button.setAttribute('aria-pressed', String(selected));
+      button.setAttribute('data-selected', String(selected));
+    }
   }
 
   function loadShelf() {
     ++loadToken;
-    buildLibTools();
     if (view === 'saved') {
       var saved = F.media.savedItems();
+      var total = saved.length;
+      updateLibraryOptions(saved);
       if (libType !== 'all') saved = saved.filter(function (it) { return it.type === libType; });
       if (libSort === 'name') saved.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
       if (libSort === 'watched') saved.sort(function (a, b) {
@@ -466,7 +485,9 @@ window.framed = window.framed || {};
       });
       showEntries(saved.map(function (it) { return { cat: null, item: it }; }),
         'My List is empty. Open a title and choose "Save to My List".');
-      if (saved.length) setStatus(saved.length + (saved.length === 1 ? ' title' : ' titles') + ' in My List');
+      if (saved.length < total) setStatus(saved.length + ' of ' + total + ' titles');
+      else if (total) setStatus(total + (total === 1 ? ' title' : ' titles') + ' in My List');
+      else if (!F.nav.current()) F.nav.focus(shelvesEl.querySelector('[data-shelf="saved"]'));
     } else {
       var cont = F.media.continueItems();
       showEntries(cont.map(function (c) { return { cat: null, item: c.item }; }),
@@ -904,6 +925,13 @@ window.framed = window.framed || {};
       if (restoring && gridEl.children.length > 0 && renderedAddonsVersion === currentAddonsVer &&
           restoring.view === view && (restoring.query || '') === query) {
         paintShelves();
+        // A detail action may remove the last title of a type or change the sort order.
+        if (!query && view === 'saved') {
+          wantInitialFocus = true;
+          F.nav.setScope(el, { remember: false, initial: shelvesEl.querySelector('[data-shelf="saved"]') });
+          loadShelf();
+          return;
+        }
         var kept = !!query || view !== 'board' || syncBoardPersonalRows();
         if (kept) {
           refreshVisibleCards();

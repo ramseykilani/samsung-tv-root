@@ -2,14 +2,19 @@
  * framed — Media detail screen, design pass-2 contract.
  *   One filled act: Play/Resume (gated while sources load or when none play).
  *   Quiet acts: Save to My List, Mark watched (series: alongside each episode),
- *   Forget my place. Series render one season at a time; the open episode's sources
- *   hang beneath it. Sources: playable rows first, dead rows folded behind .src-more;
+ *   Forget my place. Series keep the episode list separate from the source picker.
+ *   Sources: playable rows first, dead rows folded behind .src-more;
  *   struck rows stay reachable and OK repeats the reason as a sentence.
  * Async loads carry a token so a slow addon can't paint stale lists over a newer pick.
  */
 window.framed = window.framed || {};
 (function (F) {
   var el = document.getElementById('screen-media-item');
+  var detailEl = el.querySelector('.media-detail');
+  var picker = document.getElementById('md-picker');
+  var pickerTitle = document.getElementById('md-picker-title');
+  var pickerBack = document.getElementById('md-picker-back');
+  var epSourcesEl = document.getElementById('md-picker-list');
   var posterEl = document.getElementById('md-poster');
   var titleEl = document.getElementById('md-title');
   var metaEl = document.getElementById('md-meta');
@@ -34,9 +39,8 @@ window.framed = window.framed || {};
   var seasons = [];          // distinct season numbers, specials last
   var seasonCtl = null;
   var season = null;
-  var openEp = null;         // the episode whose sources are shown
+  var openEp = null;         // the episode targeted by Play, even with the picker closed
   var openRow = null;
-  var epSourcesEl = null;    // .ep-sources hanging under the open row
   var streams = [];
   var firstPlayable = null;
   var bestReady = null;
@@ -144,6 +148,13 @@ window.framed = window.framed || {};
       : (watched ? 'Mark unwatched' : 'Mark watched');
   }
 
+  // Reveal the whole header when returning to Play, unless it is taller than the viewport.
+  playBtn.addEventListener('focus', function () {
+    if (detailEl.scrollTop && playBtn.getBoundingClientRect().bottom + detailEl.scrollTop <= detailEl.getBoundingClientRect().bottom) {
+      detailEl.scrollTop = 0;
+    }
+  });
+
   playBtn.addEventListener('click', function () {
     if (playBtn.getAttribute('data-gated') === 'true') return;
     if (firstPlayable) playStream(firstPlayable);
@@ -203,7 +214,7 @@ window.framed = window.framed || {};
       id: 'season', name: 'Season', type: 'choice', value: season, options: seasonOptions(), readOnly: seasons.length === 1
     }], function (id, value) {
       season = value;
-      openEp = null; epSourcesEl = null;
+      openEp = null;
       ++loadToken; streams = []; firstPlayable = null;
       renderEpisodes();
       paintPlay();
@@ -240,9 +251,7 @@ window.framed = window.framed || {};
     return min + ' min left';
   }
 
-  // Reuse the source list when only progress or watched badges change.
-  // Its focused source and expanded descriptions then survive a trip to the player.
-  function renderEpisodes(retainedSources) {
+  function renderEpisodes() {
     // Rebuild destroys the focused row; remember the cursor's episode and put it back.
     var active = document.activeElement;
     var focusedId = active && episodesEl.contains(active) ? active._videoId : null;
@@ -253,8 +262,9 @@ window.framed = window.framed || {};
     kept.forEach(function (n) { n.remove(); });
     if (!isSeries()) { episodesHead.hidden = true; return; }
     episodesHead.hidden = false;
-    openRow = null; epSourcesEl = null;
-    var firstOfSeason = null;
+    openRow = null;
+    var rows = document.createDocumentFragment();
+    var restore = null;
     episodes.forEach(function (v) {
       var s = v.season == null ? 0 : v.season;
       if (s !== season) return;
@@ -280,7 +290,9 @@ window.framed = window.framed || {};
         fill.style.width = Math.min(100, Math.round(p.pos / p.dur * 100)) + '%';
         prog.appendChild(fill); row.appendChild(prog);
       }
-      row.addEventListener('click', function () { toggleEpisode(v, row); });
+      row.setAttribute('aria-haspopup', 'dialog');
+      row.setAttribute('aria-controls', 'md-picker');
+      row.addEventListener('click', function () { chooseEpisode(v); });
       var pair = h('div', 'episode-option');
       pair.appendChild(row);
       var watch = h('button', 'src-more ep-watch', watched ? 'Mark unwatched' : 'Mark watched');
@@ -290,35 +302,43 @@ window.framed = window.framed || {};
       watch._videoId = v.id;
       watch.addEventListener('click', function () {
         F.media.toggleWatched(cur.cat, cur.item, v.id);
-        renderEpisodes(epSourcesEl);
+        renderEpisodes();
         paintPlay();
-        var buttons = episodesEl.querySelectorAll('.ep-watch');
-        for (var j = 0; j < buttons.length; j++) if (buttons[j]._videoId === v.id) F.nav.focus(buttons[j]);
       });
       pair.appendChild(watch);
-      episodesEl.appendChild(pair);
-      if (!firstOfSeason) firstOfSeason = row;
-      if (openEp === v) {
-        openRow = row;
-        epSourcesEl = retainedSources || h('div', 'ep-sources sources');
-        episodesEl.appendChild(epSourcesEl);
-      }
-      if (focusedId && focusedId === v.id) F.nav.focus(row);
+      rows.appendChild(pair);
+      if (openEp === v) openRow = row;
+      if (focusedId != null && focusedId === v.id) restore = active.classList.contains('ep-watch') ? watch : row;
     });
+    episodesEl.appendChild(rows);
+    if (restore) F.nav.focus(restore);
   }
 
-  function toggleEpisode(v, row) {
-    if (openEp === v) { // closing keeps nothing to show
-      ++loadToken;
-      openEp = null; openRow = null; epSourcesEl = null; streams = []; firstPlayable = null;
-      streamsEl.innerHTML = ""; paintPlay();
+  function firstSourceAction() {
+    return epSourcesEl.querySelector('.src[data-playable="true"]') || epSourcesEl.querySelector('[data-focusable]');
+  }
+
+  function showPicker() {
+    pickerTitle.textContent = episodeLabel(openEp);
+    picker.hidden = false;
+    epSourcesEl.scrollTop = 0;
+    F.nav.setScope(picker, { remember: false, initial: firstSourceAction() || pickerBack });
+  }
+
+  function closePicker() {
+    picker.hidden = true;
+    F.nav.setScope(detailEl, { remember: false, initial: openRow || playBtn });
+  }
+
+  pickerBack.addEventListener('click', closePicker);
+
+  function chooseEpisode(v) {
+    if (openEp !== v) {
+      openEp = v;
       renderEpisodes();
-      return;
+      loadStreams();
     }
-    openEp = v;
-    renderEpisodes();
-    paintPlay();
-    loadStreams(openRow); // Follow the source only while this episode still has focus.
+    showPicker();
   }
 
   /* ---------- sources ---------- */
@@ -360,7 +380,7 @@ window.framed = window.framed || {};
     return wrapper;
   }
 
-  function container() { return epSourcesEl || streamsEl; }
+  function container() { return isSeries() ? epSourcesEl : streamsEl; }
 
   function note(text) { return h('div', 'note', text); }
 
@@ -390,7 +410,7 @@ window.framed = window.framed || {};
     var box = container();
     if (!box) return;
     box.innerHTML = '';
-    sourcesHead.hidden = isSeries(); // series heads live inside .ep-sources
+    sourcesHead.hidden = isSeries();
     if (!isSeries()) sourcesCount.textContent = streams.length ? ' ' + streams.length : '';
     firstPlayable = null; bestReady = null;
     var playable = streams.filter(function (s) { return s.playable; });
@@ -407,7 +427,7 @@ window.framed = window.framed || {};
         ? 'None of your addons listed one. A new episode can take a day to appear.'
         : 'None of your addons found a source for this title.';
       box.appendChild(emptyState(heading, cause,
-        'Ask again', function () { reloadStreams(); }));
+        'Ask again', loadStreams));
       paintPlay();
       return;
     }
@@ -470,12 +490,13 @@ window.framed = window.framed || {};
     paintPlay();
   }
 
-  function loadStreams(focusOrigin) {
+  function loadStreams() {
     var token = ++loadToken;
     loaded = false;
     streams = []; firstPlayable = null;
     streamsMeta = null;
     foldOpen = false;
+    if (!picker.hidden) F.nav.focus(pickerBack);
     loadingSources();
     var videoId = openEp ? openEp.id : cur.item.id;
     F.media.streams(cur.item.type, videoId, function (ss) {
@@ -486,25 +507,19 @@ window.framed = window.framed || {};
       // All stream-capable addons failed/timed out: blame the network.
       if (!streams.length && streamsMeta && ((streamsMeta.asked > 0 && streamsMeta.answered === 0) || (streamsMeta.asked === 0 && streamsMeta.failed > 0))) {
         var box = container();
-        if (box) {
-          box.innerHTML = '';
-          box.appendChild(emptyState("Couldn't reach your addons",
-            'None of them answered within 6 seconds. The TV may be offline, or the addons are down.',
-            'Ask again', function () { loadStreams(false); }, true));
-          paintPlay();
-        }
-        return;
+        box.innerHTML = '';
+        box.appendChild(emptyState("Couldn't reach your addons",
+          'None of them answered within 6 seconds. The TV may be offline, or the addons are down.',
+          'Ask again', loadStreams, true));
+        paintPlay();
+      } else {
+        renderSources();
       }
-      // Addons answered (or none had the stream resource): show what we got.
-      renderSources();
-      if (focusOrigin && document.activeElement === focusOrigin) {
-        var target = container() && container().querySelector('.src[data-playable="true"]');
-        if (target) F.nav.focus(target);
+      if (!picker.hidden && document.activeElement === pickerBack) {
+        F.nav.focus(firstSourceAction());
       }
     });
   }
-
-  function reloadStreams() { loadStreams(false); }
 
   F.router.register('media-item', {
     el: el,
@@ -514,17 +529,20 @@ window.framed = window.framed || {};
       // Returning to the same title (e.g. from the player): refresh UI only
       if (loaded && cur === incoming) {
         paintPlay();
-        if (isSeries()) renderEpisodes(epSourcesEl);
-        F.nav.setScope(el, { remember: true, initial: playBtn });
+        if (isSeries()) renderEpisodes();
+        if (!picker.hidden) F.nav.setScope(picker, { remember: true, initial: pickerBack });
+        else F.nav.setScope(detailEl, { remember: true, initial: playBtn });
         return;
       }
       cur = incoming;
       var it = cur.item;
       episodes = []; seasons = []; season = null; seasonCtl = null;
-      openEp = null; openRow = null; epSourcesEl = null;
+      openEp = null; openRow = null;
+      picker.hidden = true;
+      epSourcesEl.innerHTML = '';
       streams = []; firstPlayable = null; bestReady = null; foldOpen = false;
       streamsMeta = null; loaded = false;
-      el.querySelector('.media-detail').scrollTop = 0;
+      detailEl.scrollTop = 0;
       var vt = ++visitToken;
       ++loadToken;
       titleEl.textContent = it.name;
@@ -543,7 +561,7 @@ window.framed = window.framed || {};
       paintMeta(it.raw || it);
       paintPlay();
       setStatus('Loading…');
-      F.nav.setScope(el, { remember: false, initial: playBtn });
+      F.nav.setScope(detailEl, { remember: false, initial: playBtn });
       F.media.meta(cur.cat, it.id, function (m) {
         if (el.hidden || vt !== visitToken) return;
         setStatus('');
@@ -563,19 +581,29 @@ window.framed = window.framed || {};
           }
         }
         // Series need streams loaded after meta determines the episode.
-        if (isSeries()) loadStreams(cur.episodeId ? playBtn : null);
+        if (isSeries()) {
+          loadStreams();
+          // Only the player's explicit Next action opens the picker on entry.
+          if (cur.episodeId && document.activeElement === playBtn) showPicker();
+        }
       });
       // Non-series: stream id does not depend on meta, so start immediately in parallel.
-      if (it.type !== 'series') loadStreams(false);
+      if (it.type !== 'series') loadStreams();
     },
     back: function () {
-      if (openRow && epSourcesEl && epSourcesEl.contains(document.activeElement)) {
-        F.nav.focus(openRow);
+      if (!picker.hidden) {
+        closePicker();
         return true;
       }
       F.router.go('media');
       return true;
     },
-    onKey: function () { return false; }
+    onKey: function (event) {
+      if (event.keyCode === 38 && document.activeElement === playBtn && detailEl.scrollTop) {
+        detailEl.scrollTop = 0;
+        return true;
+      }
+      return false;
+    }
   });
 })(window.framed);

@@ -57,6 +57,7 @@ const { chromium } = require('playwright');
     };
 
     await focus('[data-app=media]');
+    assert.equal(await page.locator('.tile:focus').evaluate(el => getComputedStyle(el, '::after').content), 'none');
     await remote('LR');
     await focus('[data-app=media]');
     await remote('DDDDO');
@@ -216,6 +217,48 @@ const { chromium } = require('playwright');
     await page.waitForSelector('#mp[data-state=playing]');
     await remote('OBB');
     await focus('#md-play');
+    // My List choices work with both OK and clicks. Removing the last item of a
+    // type from detail must not leave the remaining titles behind a stale filter.
+    await remote('B');
+    await focus('.media-card');
+    await page.evaluate(() => {
+      framed.store.set('watch', {saved: [
+        {id:'z', name:'Zebra', type:'series'},
+        {id:'a', name:'Antelope', type:'series'},
+        {id:'b', name:'Bison', type:'movie'}
+      ]});
+      framed.media.meta = (cat, id, done) => done({});
+      framed.media.streams = (type, id, done) => done([]);
+    });
+    const titles = () => page.locator('.media-card__title').allTextContents();
+    await page.click('[data-shelf=saved]');
+    await noOverflow('.library-tools, .library-options');
+    await page.click('[data-type=movie]');
+    assert.deepEqual(await titles(), ['Bison']);
+    assert.equal(await page.textContent('#media-status'), '1 of 3 titles');
+    await remote('RO');
+    await focus('[data-type=series][aria-pressed=true]');
+    assert.deepEqual(await titles(), ['Zebra', 'Antelope']);
+    await remote('RRO');
+    await focus('[data-sort=name][aria-pressed=true]');
+    assert.deepEqual(await titles(), ['Antelope', 'Zebra']);
+    await remote('LLLLO');
+    await focus('[data-type=all][aria-pressed=true]');
+    assert.deepEqual(await titles(), ['Antelope', 'Bison', 'Zebra']);
+    await remote('RODO');
+    await focus('#md-play');
+    await remote('DOB');
+    await focus('.media-card:first-child');
+    assert.ok(await page.isHidden('#library-types'));
+    assert.ok(await page.isVisible('[data-sort=name]'));
+    assert.deepEqual(await titles(), ['Antelope', 'Zebra']);
+    assert.equal(await page.evaluate(() => framed.store.get('media').libType), 'all');
+    await page.keyboard.press('s');
+    await focus('.media-card');
+    assert.ok(await page.isHidden('#media-libtools'));
+    await page.keyboard.press('s');
+    await focus('[data-shelf=saved]');
+    assert.match(await page.textContent('#media-status'), /My List is empty/);
     assert.deepEqual(errors, []);
     console.log('Six-key remote passed across launcher, settings, art, search, detail and playback.');
   } finally { await browser.close(); }

@@ -37,15 +37,23 @@ const { chromium } = require('playwright');
     await page.evaluate(()=>framed.nav.init());
     const remote = async sequence => {
       for (const key of sequence) {
-        await page.keyboard.press(({D:'ArrowDown',U:'ArrowUp',L:'ArrowLeft',R:'ArrowRight',O:'Enter'})[key]);
+        await page.keyboard.press(({D:'ArrowDown',U:'ArrowUp',L:'ArrowLeft',R:'ArrowRight',O:'Enter',B:'Escape'})[key]);
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
       }
     };
     await page.addScriptTag({path:path.join(base,'js/screens/media-item.js')});
-    await page.evaluate(() => {screens['media-item'].el.hidden=false; screens['media-item'].enter();});
+    await page.evaluate(() => {
+      const detail = screens['media-item'];
+      framed.nav.onBack(detail.back);
+      framed.nav.setKeyIntercept(detail.onKey);
+      detail.el.hidden = false;
+      detail.enter();
+    });
     assert.equal(await page.locator('#md-watched').isHidden(),true);
     assert.equal(await page.evaluate(() => requests.at(-1)),'s1e2');
-    await remote('UUD');
+    assert.ok(await page.locator('#md-picker .src:focus').count());
+    await remote('B');
+    assert.ok(await page.locator('#md-picker').isHidden());
     assert.equal(await page.locator('.ep:focus .ep__title').textContent(), 'Second');
     await remote('RO');
     assert.ok(await page.locator('.ep-watch').nth(1).evaluate(el=>el===document.activeElement));
@@ -54,12 +62,13 @@ const { chromium } = require('playwright');
     assert.equal(await page.locator('.src').count(),1,'marking watched must retain sources');
     await remote('O');
     assert.equal(await page.evaluate(() => watched.s1e2),false);
-    await remote('LDRO');
+    await remote('LORO');
+    assert.equal(await page.evaluate(() => requests.length),1,'use the already loaded episode');
     assert.match(await page.locator('.src-description').textContent(),/Languages: English, French\nComplete additional description/);
     assert.equal(await page.evaluate(() => window.started),undefined,'expanding must not start playback');
     await remote('O');
     assert.equal(await page.locator('.src-description').isHidden(),true);
-    await remote('LUUURDRO');
+    await remote('BUURDRO');
     assert.equal(await page.evaluate(() => watched.s2e1),true);
     await remote('LO');
     assert.equal(await page.evaluate(() => requests.at(-1)),'s2e1');
@@ -68,7 +77,7 @@ const { chromium } = require('playwright');
     assert.equal(await page.evaluate(() => started.ctx.streams.length),1);
     await page.evaluate(() => screens['media-item'].enter());
     assert.ok(await page.locator('.src:focus').count(), 'returning restores the chosen episode source');
-    await page.evaluate(() => screens['media-item'].back());
+    await remote('B');
     assert.equal(await page.locator('.ep:focus .ep__title').textContent(), 'Return');
     // The real player must hand off to the detail picker without selecting a source.
     await page.addScriptTag({path:path.join(base,'js/engine.js')});
@@ -91,17 +100,83 @@ const { chromium } = require('playwright');
       screens['media-play'].el.hidden = true;
       screens['media-item'].el.hidden = false;
       screens['media-item'].enter();
+      framed.nav.setKeyIntercept(screens['media-item'].onKey);
     });
     assert.equal(await page.locator('.ep[data-open="true"] .ep__title').textContent(),'Return');
-    // A slow source response must respect a move to the watched action.
+    assert.ok(await page.locator('#md-picker .src:focus').count());
+    await remote('B');
+    // A slow source response must respect Back and a move to the watched action.
     await page.evaluate(() => {
       framed.media.streams = (type, id, done) => { window.finishSources = done; };
-      framed.nav.focus(document.querySelector('.ep[data-open="true"]'));
     });
-    await remote('OOR');
+    await remote('ULDO');
+    assert.ok(await page.locator('#md-picker-back:focus').count());
+    await remote('BR');
     assert.ok(await page.locator('.ep-watch:focus').count());
     await page.evaluate(() => finishSources([source]));
     assert.ok(await page.locator('.ep-watch:focus').count(), 'late sources must not steal focus');
-    console.log('Episode controls: per-episode watched state, retained sources, expanded descriptions, season selection and next-episode picker passed.');
+    assert.ok(await page.locator('#md-picker').isHidden());
+    await remote('LO');
+    assert.ok(await page.locator('#md-picker .src:focus').count());
+    await remote('B');
+
+    // Failed requests must offer a reachable retry inside the picker.
+    await remote('DO');
+    await page.evaluate(() => finishSources(Object.assign([], {meta:{asked:1, answered:0}})));
+    assert.equal(await page.textContent('#md-picker .act:focus'), 'Ask again');
+    await remote('O');
+    assert.ok(await page.locator('#md-picker-back:focus').count());
+    await page.evaluate(() => finishSources([source]));
+    assert.ok(await page.locator('#md-picker .src:focus').count());
+    await remote('UB');
+    assert.equal(await page.locator('.ep:focus .ep__title').textContent(),'Second');
+
+    // Regular entry keeps Play ready without inserting any sources between episodes.
+    await page.evaluate(() => {
+      current = {cat:{}, item:{id:'long', type:'series', name:'Long season'}};
+      episodes = Array.from({length:16}, (_, i) => ({
+        id:'ep'+(i+1), season:1, episode:i+1, title:'Episode '+(i+1)
+      }));
+      framed.media.streams = (type, id, done) => done(Array(12).fill(source));
+      screens['media-item'].enter();
+    });
+    const activeId = () => page.evaluate(() => document.activeElement._videoId);
+    const posterVisible = () => page.evaluate(() => {
+      const bounds = document.querySelector('.media-detail').getBoundingClientRect();
+      const poster = document.getElementById('md-poster').getBoundingClientRect();
+      return poster.top >= bounds.top - 1 && poster.bottom <= bounds.bottom + 1;
+    });
+    assert.ok(await page.locator('#md-play:focus:not([data-gated])').count());
+    assert.ok(await page.locator('#md-picker').isHidden());
+    await remote('DD');
+    assert.equal(await activeId(),'ep1');
+    await remote('D');
+    assert.equal(await activeId(),'ep2','one Down must skip all sources');
+    await remote('D'.repeat(10));
+    assert.equal(await activeId(),'ep12');
+    assert.ok(await posterVisible(),'poster remains fully visible deep in a season');
+    await remote('O');
+    assert.equal(await page.locator('#md-picker .src:visible').count(),12);
+    assert.match(await page.textContent('#md-picker-title'),/Episode 12/);
+    await remote('D'.repeat(11));
+    assert.ok(await page.locator('#md-picker-list').evaluate(list => {
+      const rect = list.getBoundingClientRect();
+      const last = list.querySelector('.source-option:last-child .src:focus');
+      return last && last.getBoundingClientRect().bottom <= rect.bottom && list.scrollTop > 0;
+    }), 'the last source is visible in a separately scrolling list');
+    await remote('B');
+    assert.equal(await activeId(),'ep12','Back returns directly to the chosen episode');
+    await remote('ROL');
+    assert.equal(await activeId(),'ep12','toggling watched preserves position');
+    await remote('D');
+    assert.equal(await activeId(),'ep13');
+    await remote('U'.repeat(14));
+    assert.ok(await page.locator('#md-play:focus').count());
+    assert.equal(await page.locator('.media-detail').evaluate(el=>el.scrollTop),0);
+    assert.ok(await posterVisible());
+    await page.locator('.media-detail').evaluate(el=>{el.scrollTop = 140;});
+    await remote('U');
+    assert.equal(await page.locator('.media-detail').evaluate(el=>el.scrollTop),0);
+    console.log('Episode controls passed across watched state, seasons, source picker, playback, late responses and poster scrolling.');
   } finally {await browser.close();}
 })().catch(e => {console.error(e); process.exitCode=1;});

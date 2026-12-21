@@ -64,8 +64,8 @@ framed/
 | `#/launcher` (default, home) | App list: Watch · YouTube · PC · Art · Settings (+ art miniature) | ▴ ▾ move · OK open · Back does nothing |
 | `#/art` | Fullscreen picture in a frame, filling the screen; no chrome | ◂ ▸ previous/next picture · ▴ ▾ reveal Adjust art · OK opens the panel · Back closes it, then returns to the previous screen |
 | `#/settings` | Live home preview · App brightness · Art settings · About | ▴ ▾ row · ◂ ▸ adjust · OK on Art settings opens the panel · Back restores Settings, then home |
-| `#/media` | Watch home, modelled on Stremio: **Board** (Continue + My List rows, then a row per catalog), Browse (one catalog, paged, with its genre filter), My List (sortable, type-filtered), Continue, Addons; Search over all of it | ▴ ▾ browse · ◂ ▸ switch catalog/shelf/filter · OK open · Back clears search, then → home |
-| `#/media-item` | Detail: backdrop, poster, title, year/genres/rating/cert/country, cast & director, description, Save/Resume/Mark watched/Dismiss actions, episodes (series), stream list with quality tags | ▴ ▾ move · ▸ episode and source actions · OK select or play · Back → browse |
+| `#/media` | Watch home, modelled on Stremio: **Board** (Continue + My List rows, then a row per catalog), Browse (one catalog, paged, with its genre filter), My List (sort and filter with OK), Continue, Addons; Search over all of it | ▴ ▾ browse · ◂ ▸ switch catalog/shelf/filter · OK open · Back clears search, then → home |
+| `#/media-item` | Detail: backdrop, poster, title, year/genres/rating/cert/country, cast & director, description, Save/Resume/Mark watched/Dismiss actions, episodes (series), stream list with quality tags | ▴ ▾ move · ▸ episode and source actions · OK on an episode opens sources · Back returns to the episode, then to browse |
 | `#/media-play` | Playback on the native HTML5 `<video>`, resuming at the saved position; next-episode popup + source selection for series | OK on timeline plays or pauses · ◂ ▸ skip 10 s, hold for larger jumps · ▾ opens the action strip · OK opens the selected menu · Back closes visible controls first, then → detail (position kept) |
 
 Art options are persisted **per picture** in `localStorage["framed.artPer"]`; the most
@@ -190,8 +190,9 @@ var MEDIA_ADDONS = [
   Catalog results are de-duplicated by `type:id`.
 - **My List:** Choose Save to My List on the detail screen. Like Stremio's library, anything you actually play is
   added automatically. Saved titles open again without their catalog being browsed — the
-  snapshot revives its addon reference for meta/streams. The shelf sorts by recently
-  added / name / last watched and filters by movie vs series.
+  snapshot revives its addon reference for meta/streams. When the list includes both
+  movies and series, select **All**, **Movies**, or **Series** with OK. Lists with
+  multiple titles can be sorted by **Recently added**, **Name**, or **Last watched**.
 - **Watched state:** Select Mark watched on the detail screen or beside the episode to set the ✓ Watched indicator. Finishing a title (>92 %) marks
   it automatically, and "Remove from Continue Watching" dismisses a resume point without
   un-saving the title.
@@ -227,8 +228,10 @@ var MEDIA_ADDONS = [
 - **Continue Watching:** the player writes its position (throttled, and on pause/Back) and
   seeks back to it on entry; the shelf lists in-progress titles newest first, cards and
   episode rows show % watched, and series reopen on the episode holding the resume point.
-  Series detail lists `meta.videos` as episodes in season/episode order and loads streams
-  per episode id.
+  On a series, Up and Down move directly between episodes. Right reaches **Mark watched**
+  and Left returns to the episode. OK opens that episode's sources in a separate panel.
+  Back returns to the same episode. **Play** or **Resume** at the top still starts
+  the selected episode directly. The poster stays visible as you browse the season.
 - **Search** opens a compact grid for the D-pad. Choose **TV keyboard** in the top row
   for native text entry. Done submits the title and Back returns to the grid with your text.
   A physical keyboard also works, including Backspace. `F.media.search()` asks one `search`-capable catalog per addon+type

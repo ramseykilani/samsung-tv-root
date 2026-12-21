@@ -115,7 +115,19 @@
         </div>
         <div class="media-cats" id="media-cats"></div>
         <div class="media-cats" id="media-filter"></div>
-        <div class="media-cats" id="media-libtools"></div>
+        <div class="library-tools" id="media-libtools" hidden>
+          <div class="library-options" id="library-types" role="group" aria-label="Type">
+            <button class="shelf-btn" data-focusable data-type="all" tabindex="-1">All</button>
+            <button class="shelf-btn" data-focusable data-type="movie" tabindex="-1">Movies</button>
+            <button class="shelf-btn" data-focusable data-type="series" tabindex="-1">Series</button>
+          </div>
+          <div class="library-options" role="group" aria-labelledby="library-sort-label">
+            <span id="library-sort-label">Sort by</span>
+            <button class="shelf-btn" data-focusable data-sort="added" tabindex="-1">Recently added</button>
+            <button class="shelf-btn" data-focusable data-sort="name" tabindex="-1">Name</button>
+            <button class="shelf-btn" data-focusable data-sort="watched" tabindex="-1">Last watched</button>
+          </div>
+        </div>
         <div class="status media-status" id="media-status" aria-live="polite"></div>
         <div class="media-grid" id="media-grid"></div>
         <button class="media-more" id="media-more" data-focusable tabindex="-1" hidden>More titles</button>
@@ -168,6 +180,15 @@
           <div class="media-section-head" id="md-sources-head" hidden>Sources<span class="media-section-head__count" id="md-sources-count"></span></div>
           <div class="media-streams sources" id="md-streams"></div>
           <div class="status" id="md-status" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="media-overlay" id="md-picker" role="dialog" aria-modal="true" aria-labelledby="md-picker-title" hidden>
+        <div class="episode-picker">
+          <header class="episode-picker__header">
+            <h2 id="md-picker-title"></h2>
+            <button class="act" id="md-picker-back" data-focusable tabindex="-1">Back to episodes</button>
+          </header>
+          <div id="md-picker-list" class="episode-picker__list"></div>
         </div>
       </div>
     </section>
