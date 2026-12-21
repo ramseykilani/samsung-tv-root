@@ -54,6 +54,16 @@ window.framed = window.framed || {};
   var MEDIA_ADDONS = DEFAULT_ADDONS.slice();
   var localAddonsData = null;        // cached addons.local.json entries (or null if absent/not loaded)
   var localAddonsQueue = null;       // pending callbacks while the file is being fetched
+  var addonsVersion = 0;
+
+  function storePeek(key, fallback) {
+    return F.store.peek ? F.store.peek(key, fallback) : F.store.get(key, fallback);
+  }
+  function storeSetDeferred(key, value, delayMs) {
+    if (F.store.setDeferred) return F.store.setDeferred(key, value, delayMs);
+    if (F.store.set) return F.store.set(key, value);
+    return value;
+  }
 
   // Merge cached local overrides into a working addon list.
   // Same-name entries replace; unknown names prepend; disabled names are skipped.
@@ -73,8 +83,14 @@ window.framed = window.framed || {};
     for (var k = fresh.length - 1; k >= 0; k--) list.unshift(fresh[k]);
   }
 
+  function addonSignature() {
+    var parts = [];
+    for (var i = 0; i < MEDIA_ADDONS.length; i++) parts.push(MEDIA_ADDONS[i].name + '=' + MEDIA_ADDONS[i].base);
+    return parts.join('|');
+  }
+
   function applyAddonPrefs() {
-    var prefs = F.store.get('media', { catalog: 0 });
+    var prefs = storePeek('media', { catalog: 0 });
     var disabled = prefs.disabledAddons || [];
     // Work on copies so DEFAULT_ADDONS objects are never mutated.
     var out = DEFAULT_ADDONS.filter(function (a) { return disabled.indexOf(a.name) === -1; })
@@ -83,12 +99,25 @@ window.framed = window.framed || {};
     if (localAddonsData) applyLocalOverrides(out, disabled);
     MEDIA_ADDONS = out;
     manifests = {};
+    manifestInflight = {};
+    catalogCache = {};
+    catalogInflight = {};
+    lastCatalogs = null;
+    addonsVersion++;
   }
   var MEDIA_TIMEOUT_MS = 6000;      // per-request budget before an addon counts as unreachable
   var MEDIA_MAX_STREAMS = 40;       // stream rows offered per item
+  var CATALOG_TTL_MS = 5 * 60 * 1000;
+  var CACHE_MAX_CATS = 4;
+  var CACHE_MAX_ITEMS = 12;
   /* ================================== */
 
   var manifests = {};               // base -> manifest object | false (failed) | undefined (not asked)
+  var manifestInflight = {};        // base -> [cb, ...]
+  var catalogCache = {};            // key -> { at, items }
+  var catalogInflight = {};         // key -> [cb, ...]
+  var lastCatalogs = null;          // most recent resolved catalog descriptors
+  var warmed = false;
   var current = null;               // { cat, item } handed from browse to detail
   var currentStream = null;         // stream handed from detail to player
   var playingCtx = null;            // { cat, item, episodeId, episodeLabel } for resume bookkeeping
@@ -101,6 +130,7 @@ window.framed = window.framed || {};
   var WATCHED_CAP = 500;
 
   function watch() { return F.store.get('watch', WATCH_DEFAULTS); }
+  function watchPeek() { return storePeek('watch', WATCH_DEFAULTS); }
   function saveWatch(w) {
     try {
       return F.store.set('watch', w);
@@ -152,6 +182,43 @@ window.framed = window.framed || {};
     return base.replace(/\/+$/, '') + '/' + path;
   }
 
+  function catKey(cat, extra) {
+    if (!cat || !cat.addon) return '';
+    return cat.addon.base + '|' + cat.type + '|' + cat.id + '|' + (extra || '');
+  }
+
+  function readBoardCache() {
+    var blob = storePeek('mediaCache', null);
+    if (!blob || blob.sig !== addonSignature()) return null;
+    return blob;
+  }
+
+  function writeBoardCache(catList, key, items) {
+    try {
+      var prev = readBoardCache();
+      var blob = prev ? { sig: prev.sig, cats: prev.cats ? prev.cats.slice() : [], rows: Object.assign({}, prev.rows || {}) }
+        : { sig: addonSignature(), cats: [], rows: {} };
+      if (catList && catList.length) {
+        blob.cats = catList.slice(0, 24).map(function (c) {
+          return {
+            addon: { name: c.addon.name, base: c.addon.base },
+            type: c.type, id: c.id, label: c.label,
+            searchable: !!c.searchable, pageable: !!c.pageable,
+            filters: c.filters || []
+          };
+        });
+      }
+      if (key && items && items.length) {
+        var rowKeys = Object.keys(blob.rows);
+        if (!blob.rows[key] && rowKeys.length >= CACHE_MAX_CATS) delete blob.rows[rowKeys[0]];
+        blob.rows[key] = items.slice(0, CACHE_MAX_ITEMS).map(function (it) {
+          return { id: it.id, type: it.type, name: it.name, poster: it.poster || null, year: it.year || '', description: '' };
+        });
+      }
+      storeSetDeferred('mediaCache', blob, 400);
+    } catch (e) { /* cache is best-effort */ }
+  }
+
   // GET JSON with timeout; cb(json) or cb(null) on any failure (one console.info, no UI).
   function getJSON(url, cb) {
     var done = false;
@@ -178,9 +245,18 @@ window.framed = window.framed || {};
   function loadManifest(addon, cb) {
     var cached = manifests[addon.base];
     if (cached !== undefined) return cb(cached || null);
+    if (manifestInflight[addon.base]) {
+      manifestInflight[addon.base].push(cb);
+      return;
+    }
+    var ver = addonsVersion;
+    manifestInflight[addon.base] = [cb];
     getJSON(addonUrl(addon.base, 'manifest.json'), function (m) {
-      manifests[addon.base] = m && m.id ? m : false;
-      cb(manifests[addon.base] || null);
+      var res = m && m.id ? m : false;
+      if (ver === addonsVersion) manifests[addon.base] = res;
+      var q = manifestInflight[addon.base] || [];
+      delete manifestInflight[addon.base];
+      for (var i = 0; i < q.length; i++) q[i](res || null);
     });
   }
 
@@ -226,13 +302,17 @@ window.framed = window.framed || {};
   }
 
   // Aggregate catalogs across addons that declare the 'catalog' resource.
-  function catalogs(cb) {
+  // Optional onPartial(list) fires as soon as each catalog-bearing addon answers,
+  // so Watch does not stall waiting on stream/subtitle-only addons.
+  function catalogs(cb, onPartial) {
     withLocalAddons(function () {
       var per = {};
       var pending = MEDIA_ADDONS.length;
       if (!pending) return cb([]);
+      var ver = addonsVersion;
       MEDIA_ADDONS.forEach(function (addon, ai) {
         loadManifest(addon, function (m) {
+          var added = false;
           if (m && hasResource(m, 'catalog') && m.catalogs && m.catalogs.length) {
             per[ai] = [];
             m.catalogs.forEach(function (c) {
@@ -253,39 +333,103 @@ window.framed = window.framed || {};
                 filters.push({ name: 'genre', options: c.genres.slice() });
               }
               per[ai].push({ addon: addon, type: c.type, id: c.id, label: (c.name || c.id) + ' · ' + c.type, searchable: extras.indexOf('search') !== -1, pageable: extras.indexOf('skip') !== -1, filters: filters });
+              added = true;
             });
           }
-          if (--pending === 0) cb(flatten(per));
+          var left = --pending;
+          if (added && left > 0 && onPartial) onPartial(flatten(per));
+          if (left === 0) {
+            var all = flatten(per);
+            if (ver === addonsVersion) {
+              lastCatalogs = all;
+              if (all.length) writeBoardCache(all, null, null);
+            }
+            cb(all);
+          }
         });
       });
     });
+  }
+
+  function cachedCatalogs() {
+    if (lastCatalogs && lastCatalogs.length) return lastCatalogs.slice();
+    var blob = readBoardCache();
+    return blob && blob.cats && blob.cats.length ? blob.cats.slice() : null;
+  }
+
+  function cachedCatalog(cat, extra) {
+    var key = catKey(cat, extra);
+    if (!key) return null;
+    var hit = catalogCache[key];
+    if (hit && hit.items) return hit.items;
+    if (!extra) {
+      var blob = readBoardCache();
+      if (blob && blob.rows && blob.rows[key]) return blob.rows[key];
+    }
+    return null;
   }
 
   // One catalog's metas -> normalized items. `extra` is the protocol's optional
   // trailing segment, e.g. "search=the%20matrix" on catalogs that declare it.
   function catalog(cat, cb, extra) {
     if (!cat) return cb(null);
+    var key = catKey(cat, extra);
+    var hit = key && catalogCache[key];
+    if (hit && (Date.now() - hit.at) < CATALOG_TTL_MS) return cb(hit.items);
+    if (key && catalogInflight[key]) {
+      catalogInflight[key].push(cb);
+      return;
+    }
+    var ver = addonsVersion;
+    if (key) catalogInflight[key] = [cb];
     var path = 'catalog/' + encodeURIComponent(cat.type) + '/' + encodeURIComponent(cat.id) +
       (extra ? '/' + extra : '') + '.json';
     getJSON(addonUrl(cat.addon.base, path), function (json) {
       var metas = json && json.metas;
-      if (!metas || !metas.length) return cb(null);
-      var out = [];
-      for (var i = 0; i < metas.length; i++) {
-        var m = metas[i];
-        if (!m || !m.id || !m.name) continue;
-        out.push({
-          id: m.id,
-          type: m.type || cat.type,
-          name: m.name,
-          poster: m.poster || null,
-          year: m.releaseInfo || m.year || '',
-          description: m.description || '',
-          raw: m
-        });
+      var out = null;
+      if (metas && metas.length) {
+        out = [];
+        for (var i = 0; i < metas.length; i++) {
+          var m = metas[i];
+          if (!m || !m.id || !m.name) continue;
+          out.push({
+            id: m.id,
+            type: m.type || cat.type,
+            name: m.name,
+            poster: m.poster || null,
+            year: m.releaseInfo || m.year || '',
+            description: m.description || '',
+            raw: m
+          });
+        }
+        if (!out.length) out = null;
       }
-      cb(out.length ? out : null);
+      if (out && key && ver === addonsVersion) {
+        catalogCache[key] = { at: Date.now(), items: out };
+        if (!extra) writeBoardCache(null, key, out);
+      }
+      var q = key ? (catalogInflight[key] || []) : [cb];
+      if (key) delete catalogInflight[key];
+      for (var j = 0; j < q.length; j++) q[j](out);
     });
+  }
+
+  // Silently warm manifests and the first Board catalogs while the user is on Launcher.
+  function warm() {
+    if (warmed) return;
+    warmed = true;
+    var fetched = {};
+    function prefetch(list) {
+      var limit = Math.min(CACHE_MAX_CATS, list.length);
+      for (var i = 0; i < limit; i++) {
+        var k = catKey(list[i]);
+        if (k && !fetched[k]) {
+          fetched[k] = true;
+          catalog(list[i], function () {});
+        }
+      }
+    }
+    catalogs(prefetch, prefetch);
   }
 
   // Full meta for one item (detail screen).
@@ -391,7 +535,7 @@ window.framed = window.framed || {};
   /* ---------- the viewer's own library + resume points ("framed.watch") ---------- */
 
   function isSaved(type, id) {
-    var list = watch().saved || [];
+    var list = watchPeek().saved || [];
     for (var i = 0; i < list.length; i++) if (list[i].type === type && list[i].id === id) return true;
     return false;
   }
@@ -416,7 +560,7 @@ window.framed = window.framed || {};
   }
 
   // Snapshots newest-first; cat is revived on open (see screens/media.js openSnapshot).
-  function savedItems() { return (watch().saved || []).slice(); }
+  function savedItems() { return (watchPeek().saved || []).slice(); }
 
   // Called by the player (throttled there). Finished titles (>92% or <10 s left) drop
   // off Continue Watching but stay in history-free oblivion — no separate watched list.
@@ -458,7 +602,7 @@ window.framed = window.framed || {};
   }
 
   function progressFor(type, id) {
-    var all = watch().progress || {};
+    var all = watchPeek().progress || {};
     if (id && all[progressKey(type, id)]) return all[progressKey(type, id)];
     // latest entry belonging to this title (e.g. any episode of a series)
     var best = null;
@@ -470,7 +614,7 @@ window.framed = window.framed || {};
 
   // [{ item(snapshot), progress }] newest first — the Continue Watching shelf.
   function continueItems() {
-    var all = watch().progress || {};
+    var all = watchPeek().progress || {};
     return Object.keys(all).map(function (k) { return all[k]; })
       .filter(function (p) { return p && p.item && p.dur > 0 && p.pos > 0; })
       .sort(function (a, b) { return (b.at || 0) - (a.at || 0); })
@@ -494,7 +638,7 @@ window.framed = window.framed || {};
 
   /* ---------- watched state (Stremio's watched indicator / mark as watched) ---------- */
 
-  function isWatched(type, id) { return !!(watch().watched || {})[progressKey(type, id)]; }
+  function isWatched(type, id) { return !!(watchPeek().watched || {})[progressKey(type, id)]; }
 
   function setWatched(cat, item, videoId, on) {
     if (!item) return false;
@@ -526,7 +670,7 @@ window.framed = window.framed || {};
   /* ---------- player prefs + search history ---------- */
 
   function prefs() {
-    var p = (watch().prefs || {});
+    var p = (watchPeek().prefs || {});
     var out = { subLang: '', audioLang: '', subSize: 100, subPosition: 6, subBackground: 'off', speed: 1, autoplayNext: true, endBehavior: null };
     for (var k in out) if (p[k] !== undefined) out[k] = p[k];
     if (!out.endBehavior) out.endBehavior = out.autoplayNext ? 'auto' : 'ask';
@@ -540,7 +684,7 @@ window.framed = window.framed || {};
     return p;
   }
 
-  function searches() { return (watch().searches || []).slice(); }
+  function searches() { return (watchPeek().searches || []).slice(); }
   function pushSearch(q) {
     q = String(q || '').trim();
     if (!q) return;
@@ -617,7 +761,7 @@ window.framed = window.framed || {};
     });
   }
 
-  function disabledAddons() { return (F.store.get('media', { catalog: 0 }).disabledAddons || []).slice(); }
+  function disabledAddons() { return (storePeek('media', { catalog: 0 }).disabledAddons || []).slice(); }
 
   // Install by manifest/base URL. cb(ok, nameOrWhy).
   function addAddon(input, cb) {
@@ -708,7 +852,12 @@ window.framed = window.framed || {};
 
   F.media = {
     catalogs: catalogs,
+    cachedCatalogs: cachedCatalogs,
     catalog: catalog,
+    cachedCatalog: cachedCatalog,
+    catKey: catKey,
+    warm: warm,
+    addonsVersion: function () { return addonsVersion; },
     meta: meta,
     streams: streams,
     search: search,
@@ -753,6 +902,6 @@ window.framed = window.framed || {};
     removeAddon: removeAddon,
     restoreAddon: restoreAddon,
     pick: pick,
-    picked: function () { return F.store.get('media', { catalog: 0 }).catalog || 0; }
+    picked: function () { return storePeek('media', { catalog: 0 }).catalog || 0; }
   };
 })(window.framed);

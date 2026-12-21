@@ -6,22 +6,37 @@
   var hud = document.getElementById('brightness-hud');
   var fill = document.getElementById('brightness-fill');
   var value = document.getElementById('brightness-value');
-  var timer, lastStep = 0;
+  var timer, lastStep = 0, lastOpacity = '', lastShown = -1;
+  function readSettings() {
+    return F.store.peek ? F.store.peek('settings', {}) : F.store.get('settings', {});
+  }
+  function saveBrightness(n) {
+    if (F.store.mergeDeferred) F.store.mergeDeferred('settings', { appBrightness: n }, {}, 250);
+    else F.store.merge('settings', { appBrightness: n }, {});
+  }
   function level() {
-    var n = F.store.get('settings', {}).appBrightness;
+    var n = readSettings().appBrightness;
     return typeof n === 'number' && isFinite(n) ? Math.max(5, Math.min(100, Math.round(n))) : 100;
   }
-  function hide() { clearTimeout(timer); hud.hidden = true; }
+  function setOpacity(op) {
+    if (op === lastOpacity) return;
+    lastOpacity = op;
+    veil.style.opacity = op;
+  }
+  function hide() { clearTimeout(timer); if (!hud.hidden) hud.hidden = true; }
   function refresh() {
     hide();
     lastStep = 0;
-    veil.style.opacity = F.router.current() === 'art' ? '0' : String(1 - level() / 100);
+    setOpacity(F.router.current() === 'art' ? '0' : String((100 - level()) / 100));
   }
   function show(n) {
-    value.textContent = n + '%';
-    fill.style.width = n + '%';
-    hud.setAttribute('aria-valuenow', n);
-    hud.hidden = false;
+    if (n !== lastShown) {
+      lastShown = n;
+      value.textContent = n + '%';
+      fill.style.transform = 'scaleX(' + (n / 100) + ')';
+      hud.setAttribute('aria-valuenow', n);
+    }
+    if (hud.hidden) hud.hidden = false;
     clearTimeout(timer);
     timer = setTimeout(hide, 2000);
   }
@@ -36,10 +51,10 @@
     }
     var now = Date.now(), n = level();
     // Bound held-button repeat speed without dropping separate presses.
-    if (!e.repeat || now - lastStep >= 100) {
+    if (!e.repeat || now - lastStep >= 50) {
       n = Math.max(5, Math.min(100, n + delta));
-      F.store.merge('settings', { appBrightness: n }, {});
-      veil.style.opacity = String(1 - n / 100);
+      saveBrightness(n);
+      setOpacity(String((100 - n) / 100));
       lastStep = now;
     }
     show(n);

@@ -43,6 +43,8 @@ window.framed = window.framed || {};
   var loadToken = 0;       // stale async loads check this before painting
   var boardCatsLoaded = 0;
   var boardPending = 0;
+  var boardRows = {};      // catKey -> { wrap, sig }
+  var renderedAddonsVersion = -1;
   var kbOpen = false;
   var kbText = '';
   var kbMode = 'search';   // 'search' | 'addon'
@@ -82,6 +84,34 @@ window.framed = window.framed || {};
     return bits.join('  ·  ') || it.type || '';
   }
 
+  function refreshCardState(card) {
+    if (!card || !card._entry) return;
+    var it = card._entry.item;
+    if (card._subEl) card._subEl.textContent = cardSub(it);
+    var poster = card._posterEl;
+    if (!poster) return;
+    var p = F.media.progressFor(it.type, it.id);
+    var existing = poster.querySelector('.media-card__progress');
+    if (p && p.dur > 0 && p.pos > 0) {
+      var pct = Math.min(100, Math.round(p.pos / p.dur * 100)) + '%';
+      if (existing) {
+        var fill = existing.querySelector('.progress__fill');
+        if (fill) fill.style.width = pct;
+      } else {
+        var prog = document.createElement('div');
+        prog.className = 'media-card__progress';
+        var bar = document.createElement('div');
+        bar.className = 'progress';
+        var newFill = document.createElement('div');
+        newFill.className = 'progress__fill';
+        newFill.style.width = pct;
+        bar.appendChild(newFill); prog.appendChild(bar); poster.appendChild(prog);
+      }
+    } else if (existing) {
+      existing.remove();
+    }
+  }
+
   function paintCard(entry) {
     var it = entry.item;
     var card = document.createElement('button');
@@ -92,6 +122,7 @@ window.framed = window.framed || {};
     var poster = document.createElement('div');
     poster.className = 'media-card__poster';
     if (it.poster) poster.style.backgroundImage = 'url("' + String(it.poster).replace(/"/g, '') + '")';
+    card._posterEl = poster;
     var p = F.media.progressFor(it.type, it.id);
     if (p && p.dur > 0 && p.pos > 0) {
       var prog = document.createElement('div');
@@ -123,7 +154,58 @@ window.framed = window.framed || {};
   }
 
   function matchesReturnItem(entry) {
-    return entry.item.type === returnItem.type && entry.item.id === returnItem.id;
+    return !!entry && entry.item.type === returnItem.type && entry.item.id === returnItem.id;
+  }
+
+  function skeletonCard() {
+    var card = document.createElement('div');
+    card.className = 'media-card media-card--skeleton';
+    card.setAttribute('aria-hidden', 'true');
+    var poster = document.createElement('div');
+    poster.className = 'media-card__poster';
+    var l1 = document.createElement('span');
+    l1.className = 'media-skeleton__line';
+    var l2 = document.createElement('span');
+    l2.className = 'media-skeleton__line media-skeleton__line--short';
+    card.appendChild(poster);
+    card.appendChild(l1);
+    card.appendChild(l2);
+    return card;
+  }
+
+  function clearSkeletons() {
+    var nodes = gridEl.querySelectorAll('[data-skeleton="true"]');
+    for (var i = 0; i < nodes.length; i++) nodes[i].remove();
+  }
+
+  function appendSkeletonBoardRows(count) {
+    var frag = document.createDocumentFragment();
+    for (var r = 0; r < count; r++) {
+      var wrap = document.createElement('div');
+      wrap.className = 'media-row-wrap';
+      wrap.setAttribute('data-skeleton', 'true');
+      var head = document.createElement('div');
+      head.className = 'media-row__title media-row__title--skeleton';
+      var row = document.createElement('div');
+      row.className = 'media-row';
+      for (var c = 0; c < 6; c++) row.appendChild(skeletonCard());
+      wrap.appendChild(head);
+      wrap.appendChild(row);
+      frag.appendChild(wrap);
+    }
+    gridEl.appendChild(frag);
+  }
+
+  function paintSkeletonGrid(count) {
+    gridEl.classList.remove('is-board');
+    gridEl.innerHTML = '';
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < count; i++) {
+      var card = skeletonCard();
+      card.setAttribute('data-skeleton', 'true');
+      frag.appendChild(card);
+    }
+    gridEl.appendChild(frag);
   }
 
   function focusFirstCard() {
@@ -132,7 +214,7 @@ window.framed = window.framed || {};
     if (!first) return;
     if (returnItem) {
       var match = Array.from(gridEl.querySelectorAll('.media-card')).find(function (card) {
-        return matchesReturnItem(card._entry);
+        return card._entry && matchesReturnItem(card._entry);
       });
       // Catalogs populate asynchronously. Wait for the original row on Board.
       if (!match && view === 'board' && !query && boardPending) return;
@@ -146,17 +228,20 @@ window.framed = window.framed || {};
   /* ---------- paged grid (Browse / shelves / search) ---------- */
 
   function paintPage() {
+    clearSkeletons();
     var firstNew = null;
     var end = Math.min(rendered + PAGE, entries.length);
     if (returnItem && !rendered) {
       var index = entries.findIndex(matchesReturnItem);
       if (index >= end) end = Math.min(entries.length, PAGE * Math.ceil((index + 1) / PAGE));
     }
+    var frag = document.createDocumentFragment();
     for (var i = rendered; i < end; i++) {
       var card = paintCard(entries[i]);
       if (!firstNew) firstNew = card;
-      gridEl.appendChild(card);
+      frag.appendChild(card);
     }
+    gridEl.appendChild(frag);
     rendered = end;
     var cat = cats[F.media.picked()];
     moreBtn.hidden = !(rendered < entries.length || (view === 'browse' && !query && cat && cat.pageable));
@@ -175,6 +260,7 @@ window.framed = window.framed || {};
 
   function showEntries(list, emptyMsg) {
     gridEl.classList.remove('is-board');
+    renderedAddonsVersion = F.media.addonsVersion ? F.media.addonsVersion() : 0;
     entries = list;
     rendered = 0;
     gridEl.innerHTML = '';
@@ -218,25 +304,73 @@ window.framed = window.framed || {};
 
   function loadBrowse(i) {
     var cat = cats[i];
-    gridEl.innerHTML = '';
     moreBtn.hidden = true;
     buildFilter(cat);
-    if (!cat) { setStatus('No catalog available. Add an addon from the Addons shelf.'); return; }
+    if (!cat) { gridEl.innerHTML = ''; setStatus('No catalog available. Add an addon from the Addons shelf.'); return; }
+    var extra = genreExtra(0) || undefined;
+    var cached = F.media.cachedCatalog ? F.media.cachedCatalog(cat, extra) : null;
+    if (cached && cached.length) {
+      var dedupedCached = dedupe(cached);
+      showEntries(dedupedCached.map(function (it) { return { cat: cat, item: it }; }), '');
+      setStatus(dedupedCached.length + ' titles');
+    } else {
+      paintSkeletonGrid(12);
+      setStatus('Loading ' + cat.label + '…');
+    }
     var token = ++loadToken;
-    setStatus('Loading ' + cat.label + '…');
     F.media.catalog(cat, function (items) {
       if (el.hidden || token !== loadToken) return;
-      if (!items || !items.length) { setStatus(genre ? 'Nothing in ' + cat.label + ' for that genre.' : 'Nothing to show in this catalog.'); return; }
+      if (!items || !items.length) {
+        if (!cached || !cached.length) {
+          gridEl.innerHTML = '';
+          setStatus(genre ? 'Nothing in ' + cat.label + ' for that genre.' : 'Nothing to show in this catalog.');
+        }
+        return;
+      }
       items = dedupe(items);
+      if (cached && items.length === cached.length && items[0].id === cached[0].id) {
+        setStatus(items.length + ' titles');
+        return;
+      }
       showEntries(items.map(function (it) { return { cat: cat, item: it }; }), '');
       setStatus(items.length + ' titles');
-    }, genreExtra(0) || undefined);
+    }, extra);
   }
 
   /* ---------- Board: Stremio's home rows ---------- */
 
-  function appendRow(title, list) {
+  function rowSignature(list) {
+    var parts = [];
+    var limit = Math.min(BOARD_ROW_ITEMS, list.length);
+    for (var i = 0; i < limit; i++) parts.push(list[i].item.type + ':' + list[i].item.id);
+    return parts.join(',');
+  }
+
+  function appendRow(title, list, key) {
     if (!list.length) return;
+    clearSkeletons();
+    var sig = rowSignature(list);
+    if (key && boardRows[key]) {
+      if (boardRows[key].sig === sig) return; // already painted with identical titles
+      var oldWrap = boardRows[key].wrap;
+      var hadFocus = oldWrap && document.activeElement && oldWrap.contains(document.activeElement);
+      var newWrap = buildRowElement(title, list);
+      if (oldWrap && oldWrap.parentNode === gridEl) gridEl.replaceChild(newWrap, oldWrap);
+      else gridEl.appendChild(newWrap);
+      boardRows[key] = { wrap: newWrap, sig: sig };
+      if (hadFocus) {
+        var first = newWrap.querySelector('[data-focusable]');
+        if (first) F.nav.focus(first, { noScroll: true });
+      }
+      return;
+    }
+    var wrap = buildRowElement(title, list);
+    gridEl.appendChild(wrap);
+    if (key) boardRows[key] = { wrap: wrap, sig: sig };
+    focusFirstCard();
+  }
+
+  function buildRowElement(title, list) {
     var wrap = document.createElement('div');
     wrap.className = 'media-row-wrap';
     var head = document.createElement('div');
@@ -244,10 +378,13 @@ window.framed = window.framed || {};
     head.textContent = title;
     var row = document.createElement('div');
     row.className = 'media-row';
-    list.slice(0, BOARD_ROW_ITEMS).forEach(function (entry) { row.appendChild(paintCard(entry)); });
+    var frag = document.createDocumentFragment();
+    var slice = list.slice(0, BOARD_ROW_ITEMS);
+    for (var i = 0; i < slice.length; i++) frag.appendChild(paintCard(slice[i]));
+    row.appendChild(frag);
     wrap.appendChild(head);
     wrap.appendChild(row);
-    gridEl.appendChild(wrap);
+    return wrap;
   }
 
   function loadBoardCats(token) {
@@ -255,10 +392,15 @@ window.framed = window.framed || {};
     boardCatsLoaded += batch.length;
     boardPending += batch.length;
     batch.forEach(function (cat) {
+      var key = F.media.catKey ? F.media.catKey(cat) : (cat.label + ':' + cat.type + ':' + cat.id);
+      var cached = F.media.cachedCatalog ? F.media.cachedCatalog(cat) : null;
+      if (cached && cached.length) {
+        appendRow(cat.label, dedupe(cached).map(function (it) { return { cat: cat, item: it }; }), key);
+      }
       F.media.catalog(cat, function (items) {
         if (el.hidden || token !== loadToken) return;
         boardPending--;
-        appendRow(cat.label, dedupe(items || []).map(function (it) { return { cat: cat, item: it }; }));
+        if (items) appendRow(cat.label, dedupe(items).map(function (it) { return { cat: cat, item: it }; }), key);
         focusFirstCard();
       });
     });
@@ -270,17 +412,28 @@ window.framed = window.framed || {};
     }
   }
 
-  function loadBoard() {
+  function loadBoard(expectMoreCats) {
     var token = ++loadToken;
     gridEl.classList.add('is-board');
     gridEl.innerHTML = '';
     boardCatsLoaded = 0;
     boardPending = 0;
-    appendRow('Continue Watching', F.media.continueItems().map(function (c) { return { cat: null, item: c.item }; }));
-    appendRow('My List', F.media.savedItems().map(function (it) { return { cat: null, item: it }; }));
+    boardRows = {};
+    renderedAddonsVersion = F.media.addonsVersion ? F.media.addonsVersion() : 0;
+    appendRow('Continue Watching', F.media.continueItems().map(function (c) { return { cat: null, item: c.item }; }), '__continue');
+    appendRow('My List', F.media.savedItems().map(function (it) { return { cat: null, item: it }; }), '__saved');
     if (cats.length) loadBoardCats(token);
-    if (!gridEl.children.length && !cats.length) setStatus('No addons reachable. Check the network, or open the Addons shelf.');
-    else setStatus('');
+    if (!gridEl.children.length) {
+      if (expectMoreCats || cats.length) {
+        appendSkeletonBoardRows(2);
+        setStatus('');
+      } else {
+        setStatus('No addons reachable. Check the network, or open the Addons shelf.');
+      }
+    } else {
+      if (expectMoreCats && !cats.length) appendSkeletonBoardRows(1);
+      setStatus('');
+    }
     focusFirstCard();
   }
 
@@ -438,24 +591,37 @@ window.framed = window.framed || {};
     applyView();
   }
 
-  function applyView() {
+  function applyView(expectMoreCats) {
     catsEl.hidden = view !== 'browse' || !!query;
     filterEl.hidden = view !== 'browse' || !!query;
     libEl.hidden = view !== 'saved' || !!query;
     moreBtn.textContent = 'More titles';
     if (query) return;
-    if (view === 'board') loadBoard();
-    else if (view === 'browse') loadBrowse(F.media.picked());
+    if (view === 'board') loadBoard(expectMoreCats);
+    else if (view === 'browse') {
+      if (!cats.length && expectMoreCats) {
+        filterEl.hidden = true;
+        moreBtn.hidden = true;
+        paintSkeletonGrid(12);
+        setStatus('');
+      } else {
+        loadBrowse(F.media.picked());
+      }
+    }
     else if (view === 'addons') loadAddons();
     else loadShelf();
   }
 
-  function refreshCats(cb) {
+  function refreshCats(cb, onPartial) {
     F.media.catalogs(function (cs) {
       cats = cs;
       if (!el.hidden) buildTools();
-      if (cb) cb();
-    });
+      if (cb) cb(cs);
+    }, onPartial ? function (cs) {
+      cats = cs;
+      if (!el.hidden) buildTools();
+      onPartial(cs);
+    } : null);
   }
 
   // The shelf strip is static HTML: Search + shelves as peer buttons, so ◂ ▸ moves
@@ -681,19 +847,58 @@ window.framed = window.framed || {};
     return true;
   }
 
+  function refreshVisibleCards() {
+    var cards = gridEl.querySelectorAll('.media-card');
+    for (var i = 0; i < cards.length; i++) refreshCardState(cards[i]);
+  }
+
+  function syncBoardPersonalRows() {
+    var cont = F.media.continueItems().map(function (c) { return { cat: null, item: c.item }; });
+    var saved = F.media.savedItems().map(function (it) { return { cat: null, item: it }; });
+    var wantCont = cont.length > 0, hasCont = !!boardRows.__continue;
+    var wantSaved = saved.length > 0, hasSaved = !!boardRows.__saved;
+    if (wantCont !== hasCont || wantSaved !== hasSaved) return false;
+    if (wantCont) appendRow('Continue Watching', cont, '__continue');
+    if (wantSaved) appendRow('My List', saved, '__saved');
+    return true;
+  }
+
   F.router.register('media', {
     el: el,
     enter: function () {
       var restoring = _returnState;
       if (!restoring) returnItem = null;
       _returnState = null;
+      kbOpen = false;
+      keysEl.hidden = true;
+      var currentAddonsVer = F.media.addonsVersion ? F.media.addonsVersion() : 0;
+
+      // Returning from Detail/Player: keep the existing DOM and scroll position
+      // intact for an instant 0ms back transition, refreshing only card badges.
+      pendingAddon = null;
+      confirmEl.hidden = true;
+      if (restoring && gridEl.children.length > 0 && renderedAddonsVersion === currentAddonsVer &&
+          restoring.view === view && (restoring.query || '') === query) {
+        paintShelves();
+        var kept = view !== 'board' || syncBoardPersonalRows();
+        if (kept) {
+          refreshVisibleCards();
+          var targetCard = returnItem ? Array.from(gridEl.querySelectorAll('.media-card')).find(function (card) {
+            return card._entry && matchesReturnItem(card._entry);
+          }) : null;
+          returnItem = null;
+          F.nav.setScope(el, targetCard ? { remember: false, initial: targetCard } : { remember: true });
+          return;
+        }
+      }
+
       if (restoring) {
         view = restoring.view;
         genre = restoring.genre;
         libSort = restoring.libSort;
         libType = restoring.libType;
       } else {
-        var stored = F.store.get('media', { catalog: 0 });
+        var stored = F.store.peek ? F.store.peek('media', { catalog: 0 }) : F.store.get('media', { catalog: 0 });
         view = stored.view || 'board';
         libSort = stored.libSort || 'added';
         libType = stored.libType || 'all';
@@ -701,24 +906,51 @@ window.framed = window.framed || {};
       }
       wantInitialFocus = true;
       query = '';
-      pendingAddon = null;
-      confirmEl.hidden = true;
-      kbOpen = false;
-      keysEl.hidden = true;
       var savedQuery = restoring ? (restoring.query || '') : '';
-      setStatus('Loading catalogs…');
-      refreshCats(function () {
+      var initialShelf = shelvesEl.querySelector('[data-shelf="search"]');
+
+      // Seed from warm memory or persisted Board cache so Frame 1 renders immediately.
+      var cached = F.media.cachedCatalogs ? F.media.cachedCatalogs() : null;
+      if (cached && cached.length) cats = cached;
+      paintShelves();
+      if (cats.length) buildTools();
+
+      if (savedQuery) {
+        runSearch(savedQuery);
+        F.nav.setScope(el, { remember: true, initial: initialShelf });
+        return;
+      }
+
+      var expectMore = !cats.length && (view === 'board' || view === 'browse');
+      applyView(expectMore);
+      var enterToken = loadToken;
+      F.nav.setScope(el, { remember: true, initial: initialShelf });
+
+      function syncLiveCats(isFinal) {
         if (el.hidden) return;
-        if (!cats.length && (view === 'board' || view === 'browse')) { setStatus('No addons reachable. Check the network, or open the Addons shelf.'); gridEl.innerHTML = ''; }
-        if (savedQuery) {
-          paintShelves();
-          buildTools();
-          runSearch(savedQuery);
-        } else {
-          applyView();
+        if (view === 'board' && !query && enterToken === loadToken) {
+          if (cats.length && boardCatsLoaded < Math.min(BOARD_CATS_PER_BATCH, cats.length)) {
+            loadBoardCats(enterToken);
+          } else if (cats.length) {
+            moreBtn.hidden = boardCatsLoaded >= cats.length;
+          }
+          if (isFinal) {
+            clearSkeletons();
+            if (!gridEl.children.length && !cats.length) {
+              setStatus('No addons reachable. Check the network, or open the Addons shelf.');
+            }
+          }
+        } else if (view === 'browse' && !query && enterToken === loadToken) {
+          if (cats.length && gridEl.querySelector('[data-skeleton="true"]')) {
+            loadBrowse(F.media.picked());
+          } else if (isFinal && !cats.length) {
+            gridEl.innerHTML = '';
+            setStatus('No addons reachable. Check the network, or open the Addons shelf.');
+          }
         }
-      });
-      F.nav.setScope(el, { remember: true, initial: shelvesEl.querySelector('[data-shelf="search"]') });
+      }
+
+      refreshCats(function () { syncLiveCats(true); }, function () { syncLiveCats(false); });
     },
     leave: function () {
       if (_goingToDetail) {

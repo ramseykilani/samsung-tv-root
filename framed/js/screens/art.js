@@ -176,21 +176,15 @@ window.framed = window.framed || {};
     fr.style.height = h + 'px';
   }
 
-  // Dimming and sensor-driven RGB gains affect only the art stage. The settings
-  // panel remains readable. Manual dimming no longer adds a synthetic sepia ramp.
-  function applyDim() {
-    F.adaptive.apply();
-  }
   function setting(key, fallback) {
-    var v = F.store.get('settings', {})[key];
+    var sObj = F.store.peek ? F.store.peek('settings', {}) : F.store.get('settings', {});
+    var v = sObj[key];
     return v === undefined ? fallback : v;
   }
   function brightness() {
     var b = setting('brightness', 100);
     return typeof b === 'number' ? Math.max(0, Math.min(100, b)) : 100;
   }
-  applyDim();
-  window.addEventListener('framed:settings', applyDim);
 
   // (Re)apply state: load the current picture's own look (or the default), repaint, resync panel.
   function apply() {
@@ -212,12 +206,21 @@ window.framed = window.framed || {};
   }
 
   // Paint the picture on the inactive layer, then flip — the opacity transition is --fr-motion-art.
+  // On the very first paint (entering Art), paint directly onto the active layer so the picture
+  // appears on Frame 1 instead of fading in from black over 900ms.
   function showPicture(item) {
     markCurrent();
     if (!item) return;
     image.setAttribute('aria-label', item.title);
     if (item.src === shownSrc) return;
+    var first = !shownSrc;
     shownSrc = item.src;
+    if (first) {
+      layers[active].style.backgroundImage = 'url("' + item.src + '")';
+      layers[active].setAttribute('data-active', 'true');
+      layers[1 - active].setAttribute('data-active', 'false');
+      return;
+    }
     var img = new Image();
     img.onload = function () {
       if (shownSrc !== item.src) return; // superseded by a faster advance
@@ -356,11 +359,14 @@ window.framed = window.framed || {};
         window.dispatchEvent(new CustomEvent('framed:settings'));
         if (id === 'adaptiveBrightness') buildControls();
       } else if (id === 'brightness') {
-        F.store.merge('settings', { brightness: value }, {});
+        if (F.store.mergeDeferred) F.store.mergeDeferred('settings', { brightness: value }, {}, 250);
+        else F.store.merge('settings', { brightness: value }, {});
         window.__tvBridge.setBrightness(value);
         window.dispatchEvent(new CustomEvent('framed:settings'));
+        return;
       } else if (id === 'startScreen') {
         F.store.merge('settings', { startScreen: value }, {});
+        return;
       } else {
         var patch = {}; patch[id] = value;
         var tones = F.store.get('artTones', {});

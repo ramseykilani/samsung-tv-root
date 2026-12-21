@@ -137,6 +137,7 @@ class BridgeServer:
         self.sensor_token = sensor_token
         self._sensor_lock = asyncio.Lock()
         self._sensor_cache: tuple[float, dict[str, Any]] | None = None
+        self._sensor_refresh_task: asyncio.Task[None] | None = None
         self.server: asyncio.AbstractServer | None = None
 
     async def start(self, host: str, port: int) -> None:
@@ -149,8 +150,12 @@ class BridgeServer:
 
     async def serve_forever(self) -> None:
         assert self.server is not None
-        async with self.server:
-            await self.server.serve_forever()
+        try:
+            async with self.server:
+                await self.server.serve_forever()
+        finally:
+            if self._sensor_refresh_task is not None and not self._sensor_refresh_task.done():
+                self._sensor_refresh_task.cancel()
 
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -234,6 +239,39 @@ class BridgeServer:
             return await self._intent(headers, body)
         return _json_response(404, {"error": "not found"})
 
+    async def _fetch_sensor_locked(self) -> dict[str, Any]:
+        # Compatibility with an already-running daemon: a fixed read-only
+        # command, never a command or television supplied by the web client.
+        result = await send_control_request(
+            self.control_file,
+            {
+                "action": "execute",
+                "television": self.television,
+                "command": SENSOR_COMMAND,
+                "timeout": 5.0,
+            },
+            timeout=8.0,
+        )
+        sensor = parse_ambient_result(result)
+        self._sensor_cache = (time.monotonic(), sensor)
+        return sensor
+
+    async def _background_refresh_sensor(self) -> None:
+        async with self._sensor_lock:
+            now = time.monotonic()
+            if self._sensor_cache and now - self._sensor_cache[0] < 2.0:
+                return
+            try:
+                await self._fetch_sensor_locked()
+            except (ControllerError, AmbientSensorError, TimeoutError):
+                self._sensor_cache = None
+
+    def _schedule_sensor_refresh(self) -> None:
+        if self._sensor_refresh_task is None or self._sensor_refresh_task.done():
+            self._sensor_refresh_task = asyncio.create_task(
+                self._background_refresh_sensor()
+            )
+
     async def _ambient(self, headers: dict[str, str]) -> tuple[int, bytes, str]:
         # This separate credential can only read the configured TV's sensor.
         # Never put the privileged /intent token in a packaged web application.
@@ -241,22 +279,23 @@ class BridgeServer:
             return _json_response(404, {"error": "ambient sensor not configured"})
         if not hmac.compare_digest(headers.get("authorization", ""), "Bearer " + self.sensor_token):
             return _json_response(401, {"error": "unauthorized"})
+        cached = self._sensor_cache
+        if cached is not None:
+            age = time.monotonic() - cached[0]
+            if age < 2.0:
+                return _json_response(200, {"sensor": cached[1]})
+            if age < 6.0:
+                self._schedule_sensor_refresh()
+                return _json_response(200, {"sensor": cached[1]})
         async with self._sensor_lock:
             now = time.monotonic()
-            if self._sensor_cache and now - self._sensor_cache[0] < 2:
+            if self._sensor_cache and now - self._sensor_cache[0] < 2.0:
                 return _json_response(200, {"sensor": self._sensor_cache[1]})
             try:
-                # Compatibility with an already-running daemon: a fixed read-only
-                # command, never a command or television supplied by the web client.
-                result = await send_control_request(self.control_file, {
-                    "action": "execute", "television": self.television,
-                    "command": SENSOR_COMMAND, "timeout": 5.0,
-                }, timeout=8.0)
-                sensor = parse_ambient_result(result)
+                sensor = await self._fetch_sensor_locked()
             except (ControllerError, AmbientSensorError, TimeoutError) as error:
                 self._sensor_cache = None
                 return _json_response(502, {"error": str(error)})
-            self._sensor_cache = (time.monotonic(), sensor)
             return _json_response(200, {"sensor": sensor})
 
     def _serve_image(self, name: str) -> tuple[int, bytes, str]:

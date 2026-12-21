@@ -24,14 +24,10 @@ window.framed = window.framed || {};
       prev.el.hidden = true;
     }
     currentName = name;
-    next.el.hidden = false;
-    // restart the arrival animation
-    next.el.style.animation = 'none';
-    void next.el.offsetWidth;
-    next.el.style.animation = '';
-    if (next.enter) next.enter();
     document.body.setAttribute('data-screen', name);
     if (F.brightness) F.brightness.refresh();
+    next.el.hidden = false;
+    if (next.enter) next.enter();
     F.nav.setKeyIntercept(next.onKey || null);
   }
 

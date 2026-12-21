@@ -22,16 +22,26 @@ window.framed = window.framed || {};
   var backHandler = null;
   var keyIntercept = null;
   var memory = []; // [{scope, el}] remembered focus per scope element
+  var stepQueue = [];
+  var steppedThisFrame = false;
+  var stepRaf = 0;
+  var MAX_STEP_QUEUE = 8;
+  var SCROLL_PAD = 24;
+
+  function hasHiddenAncestor(el) {
+    var n = el.parentElement;
+    while (n && n !== document.body) {
+      if (n.hidden) return true;
+      n = n.parentElement;
+    }
+    return false;
+  }
 
   function isVisible(el) {
     if (!el || el.hidden || el.getAttribute('aria-disabled') === 'true' || el.disabled) return false;
-    if (!el.getClientRects().length) return false;
-    var n = el;
-    while (n && n !== document.body) {
-      if (n.hidden) return false;
-      n = n.parentElement;
-    }
-    return true;
+    var r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return false;
+    return !hasHiddenAncestor(el);
   }
 
   function focusables(root) {
@@ -54,33 +64,56 @@ window.framed = window.framed || {};
     return null;
   }
 
+  function clearStepQueue() {
+    stepQueue.length = 0;
+    steppedThisFrame = false;
+    if (stepRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(stepRaf);
+    stepRaf = 0;
+  }
+
+  function planScroll(el, preRect) {
+    var r = preRect || el.getBoundingClientRect();
+    var moves = [];
+    var n = el.parentElement;
+    while (n && n !== document.body) {
+      var canY = n.scrollHeight > n.clientHeight + 1;
+      var canX = n.scrollWidth > n.clientWidth + 1;
+      if (canY || canX) {
+        var c = n.getBoundingClientRect();
+        var dy = 0, dx = 0;
+        if (canY) {
+          if (r.top < c.top + SCROLL_PAD) dy = r.top - (c.top + SCROLL_PAD);
+          else if (r.bottom > c.bottom - SCROLL_PAD) dy = r.bottom - (c.bottom - SCROLL_PAD);
+        }
+        if (canX) {
+          if (r.left < c.left + SCROLL_PAD) dx = r.left - (c.left + SCROLL_PAD);
+          else if (r.right > c.right - SCROLL_PAD) dx = r.right - (c.right - SCROLL_PAD);
+        }
+        if (dx || dy) moves.push({ el: n, dx: dx, dy: dy });
+      }
+      n = n.parentElement;
+    }
+    var outsideWindow = r.top < 4 || r.left < 4 || r.bottom > window.innerHeight - 4 || r.right > window.innerWidth - 4;
+    return { moves: moves, fallback: outsideWindow && !moves.length };
+  }
+
   function focus(el, opts) {
     if (!el) return false;
     opts = opts || {};
     if (el.getAttribute('tabindex') == null) el.setAttribute('tabindex', '-1');
+    // Measure layout BEFORE focus() so toggling .is-focused / .has-cursor in
+    // focusout/focusin never forces a synchronous reflow on every keypress.
+    var scrollPlan = !opts.noScroll ? planScroll(el, opts.rect) : null;
     try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
     if (document.activeElement !== el) return false;
-    // Reveal the target whenever it is not *fully* in view. Anything less (only
-    // scrolling when a row is completely off-screen) leaves half-cut rows that
-    // never snap into place on the next keypress, which reads as broken scrolling.
-    // Fully-visible targets still skip the call, so plain steps stay cheap.
-    if (!opts.noScroll && el.scrollIntoView) {
-      var r = el.getBoundingClientRect();
-      var fully = r.top >= 4 && r.left >= 4 && r.bottom <= window.innerHeight - 4 && r.right <= window.innerWidth - 4;
-      // Also clipped is hidden: a target can sit inside the window yet be scrolled
-      // out of the one container that clips it (rows above the fold), in which case
-      // the window test alone never scrolls and the cursor appears stuck.
-      if (fully) {
-        var n = el.parentElement;
-        while (n && n !== document.body) {
-          if (n.scrollHeight > n.clientHeight || n.scrollWidth > n.clientWidth) {
-            var c = n.getBoundingClientRect();
-            if (r.top < c.top + 4 || r.bottom > c.bottom - 4 || r.left < c.left + 4 || r.right > c.right - 4) { fully = false; break; }
-          }
-          n = n.parentElement;
+    if (scrollPlan) {
+      if (scrollPlan.moves.length) {
+        for (var i = 0; i < scrollPlan.moves.length; i++) {
+          var m = scrollPlan.moves[i];
+          if (m.dy) m.el.scrollTop += m.dy;
+          if (m.dx) m.el.scrollLeft += m.dx;
         }
-      }
-      if (!fully) {
+      } else if (scrollPlan.fallback && el.scrollIntoView) {
         try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e2) { /* old engines */ }
       }
     }
@@ -94,6 +127,7 @@ window.framed = window.framed || {};
 
   function setScope(el, opts) {
     opts = opts || {};
+    clearStepQueue();
     scope = el;
     var target = (opts.remember !== false && recall(el)) || opts.initial || null;
     if (!target || !isVisible(target) || !el.contains(target)) target = focusables(el)[0];
@@ -107,19 +141,22 @@ window.framed = window.framed || {};
     return null;
   }
 
-  function rect(el) {
-    var r = el.getBoundingClientRect();
-    return { l: r.left, t: r.top, r: r.right, b: r.bottom, cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2, w: r.width, h: r.height };
+  function toBox(r) {
+    return { l: r.left, t: r.top, r: r.right, b: r.bottom, cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2, w: r.width, h: r.height, raw: r };
   }
 
   function pick(cur, dir) {
-    var a = rect(cur);
-    var cands = focusables();
-    var best = null, bestScore = Infinity;
-    for (var i = 0; i < cands.length; i++) {
-      var c = cands[i];
-      if (c === cur) continue;
-      var b = rect(c);
+    var a = toBox(cur.getBoundingClientRect());
+    var root = scope || document;
+    var list = root.querySelectorAll('[data-focusable]');
+    var best = null, bestRect = null, bestScore = Infinity;
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (c === cur || c.hidden || c.disabled || c.getAttribute('aria-disabled') === 'true') continue;
+      var raw = c.getBoundingClientRect();
+      if (raw.width === 0 && raw.height === 0) continue;
+      if (hasHiddenAncestor(c)) continue;
+      var b = toBox(raw);
       var primary, offset, overlap;
       if (dir === 'left' || dir === 'right') {
         primary = dir === 'left' ? a.l - b.r : b.l - a.r;
@@ -136,9 +173,9 @@ window.framed = window.framed || {};
       }
       primary = Math.max(primary, 0);
       var score = primary + offset * 0.6 + (overlap > 0 ? 0 : 2000 + offset);
-      if (score < bestScore) { bestScore = score; best = c; }
+      if (score < bestScore) { bestScore = score; best = c; bestRect = raw; }
     }
-    return best;
+    return best ? { el: best, rect: bestRect } : null;
   }
 
   function move(dir) {
@@ -149,14 +186,71 @@ window.framed = window.framed || {};
     // below, so lateral movement is never a dead end on the outermost column.
     if (!next && dir === 'left') next = pick(cur, 'up');
     if (!next && dir === 'right') next = pick(cur, 'down');
-    if (next) { focus(next); return true; }
+    if (next) { focus(next.el, { rect: next.rect }); return true; }
     return false; // edge — stay put (focus never lost)
+  }
+
+  function runDirectional(dir, repeat) {
+    var cur = current();
+    if (cur && cur.getAttribute('data-adjust') === 'horizontal' && (dir === 'left' || dir === 'right')) {
+      var detail = { delta: dir === 'right' ? 1 : -1, fast: !!repeat };
+      cur.dispatchEvent(new CustomEvent('framed:adjust', { detail: detail, bubbles: true }));
+      return;
+    }
+    move(dir);
+  }
+
+  function flushStepQueue() {
+    while (stepQueue.length) {
+      var next = stepQueue.shift();
+      runDirectional(next.dir, next.repeat);
+    }
+    steppedThisFrame = false;
+    if (stepRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(stepRaf);
+    stepRaf = 0;
+  }
+
+  function scheduleStepFrame() {
+    if (stepRaf) return;
+    if (typeof requestAnimationFrame !== 'function') {
+      steppedThisFrame = false;
+      return;
+    }
+    stepRaf = requestAnimationFrame(function () {
+      stepRaf = 0;
+      if (stepQueue.length) {
+        var next = stepQueue.shift();
+        runDirectional(next.dir, next.repeat);
+        scheduleStepFrame();
+      } else {
+        steppedThisFrame = false;
+      }
+    });
+  }
+
+  function enqueueDirectional(dir, repeat) {
+    if (!steppedThisFrame && !stepQueue.length) {
+      runDirectional(dir, repeat);
+      if (typeof requestAnimationFrame === 'function') {
+        steppedThisFrame = true;
+        scheduleStepFrame();
+      }
+      return;
+    }
+    if (repeat) {
+      // Bound held-key repeat backlog to one frame so release stops immediately.
+      if (!stepQueue.length) stepQueue.push({ dir: dir, repeat: true });
+      else if (stepQueue[stepQueue.length - 1].repeat) stepQueue[stepQueue.length - 1].dir = dir;
+    } else if (stepQueue.length < MAX_STEP_QUEUE) {
+      stepQueue.push({ dir: dir, repeat: false });
+    }
+    scheduleStepFrame();
   }
 
   function activate(el) {
     if (!el) return;
     el.classList.add('is-pressed');
-    setTimeout(function () { el.classList.remove('is-pressed'); }, 120);
+    setTimeout(function () { el.classList.remove('is-pressed'); }, 110);
     el.click();
   }
 
@@ -183,24 +277,23 @@ window.framed = window.framed || {};
 
     if (isBackKey(e)) {
       e.preventDefault();
+      clearStepQueue();
       if (backHandler) backHandler();
       return;
     }
-    var cur = current();
     if (e.keyCode === KEY.ENTER) {
       e.preventDefault();
+      // Finish any queued directional steps before clicking so fast Down+OK
+      // always activates the intended item.
+      if (stepQueue.length) flushStepQueue();
+      var cur = current();
       activate(cur || focusables()[0]);
       return;
     }
     var dir = DIR[e.keyCode];
     if (!dir) return;
     e.preventDefault();
-    if (cur && cur.getAttribute('data-adjust') === 'horizontal' && (dir === 'left' || dir === 'right')) {
-      var detail = { delta: dir === 'right' ? 1 : -1, fast: e.repeat };
-      cur.dispatchEvent(new CustomEvent('framed:adjust', { detail: detail, bubbles: true }));
-      return;
-    }
-    move(dir);
+    enqueueDirectional(dir, e.repeat);
   }
 
   function onFocusIn(e) {
@@ -214,6 +307,8 @@ window.framed = window.framed || {};
   function onFocusOut(e) {
     var el = e.target;
     if (el instanceof Element) el.classList.remove('is-focused');
+    var rel = e.relatedTarget;
+    if (rel instanceof Element && scope && scope.contains(rel) && rel.hasAttribute('data-focusable')) return;
     // If focus fell to <body>, pull it back on the next tick so focus context is never lost.
     setTimeout(function () {
       if (document.activeElement === document.body || document.activeElement == null) {
@@ -260,6 +355,7 @@ window.framed = window.framed || {};
     focusables: focusables,
     move: move,
     current: current,
+    flush: flushStepQueue,
     onBack: function (fn) { backHandler = fn; },
     setKeyIntercept: function (fn) { keyIntercept = fn; },
     isBackKey: isBackKey

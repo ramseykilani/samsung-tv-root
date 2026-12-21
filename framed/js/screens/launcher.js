@@ -48,7 +48,9 @@ window.framed = window.framed || {};
   // the miniature brightens while Art is the focused app (the house lights come up on it)
   el.addEventListener('focusin', function (e) {
     var tile = e.target instanceof Element ? e.target.closest('.tile') : null;
-    artPreview.classList.toggle('is-lit', e.target === artPreview || (!!tile && tile.getAttribute('data-app') === 'art'));
+    var app = tile && tile.getAttribute('data-app');
+    artPreview.classList.toggle('is-lit', e.target === artPreview || app === 'art');
+    if (app === 'media' && F.media && F.media.warm) F.media.warm();
   });
   window.addEventListener('resize', function () { if (!el.hidden) paintArt(); });
 
@@ -60,6 +62,9 @@ window.framed = window.framed || {};
     else {
       var label = tile.querySelector('.tile__label');
       var name = (label && label.textContent) || app;
+      if (window.__tvBridge && !window.__tvBridge.getState().isStub) {
+        F.toast('Opening ' + name + '…', 'info', 1800);
+      }
       try {
         var p = window.__tvBridge.launch(EXTERNAL_APP_IDS[app] || app);
         if (p && typeof p.then === 'function') {

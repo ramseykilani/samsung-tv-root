@@ -8,6 +8,9 @@
     var prefs = F.store.get('settings', {});
     if (prefs.startScreen === 'art' && !location.hash) location.hash = '#/art';
     F.router.start();
+    if (F.router.current() === 'launcher' && F.media && F.media.warm) {
+      setTimeout(function () { F.media.warm(); }, 150);
+    }
     if (window.tizen) document.documentElement.setAttribute('data-runtime', 'tizen');
     console.info('[framed] ready · theme=' + document.documentElement.getAttribute('data-theme') + ' · bridge=' + window.__tvBridge.getState().platform);
   }

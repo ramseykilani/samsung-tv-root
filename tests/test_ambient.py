@@ -48,3 +48,30 @@ def test_read_only_token_cannot_execute_and_reads_are_cached(tmp_path):
             assert (await server._ambient(headers))[0] == 502
             assert server._sensor_cache is None
     asyncio.run(main())
+
+
+def test_ambient_stale_while_revalidate_returns_immediately_and_refreshes(tmp_path):
+    server = BridgeServer(art_directory=tmp_path, control_file=tmp_path/'controller.json',
+                          token='privileged', television='frame', sensor_token='read-only')
+
+    async def main():
+        headers = {'authorization': 'Bearer read-only'}
+        with patch('samsung_tv_root.bridge.send_control_request', new_callable=AsyncMock) as send:
+            send.return_value = reading(lux=20)
+            status, body, _ = await server._ambient(headers)
+            assert status == 200
+            assert json.loads(body)['sensor']['lux'] == 20
+            # Age cache into the stale-while-revalidate window (2s..6s).
+            ts, cached = server._sensor_cache
+            server._sensor_cache = (ts - 3.5, cached)
+            send.return_value = reading(lux=120)
+            status, body, _ = await server._ambient(headers)
+            assert status == 200
+            assert json.loads(body)['sensor']['lux'] == 20
+            assert server._sensor_refresh_task is not None
+            await server._sensor_refresh_task
+            assert send.await_count == 2
+            status, body, _ = await server._ambient(headers)
+            assert status == 200
+            assert json.loads(body)['sensor']['lux'] == 120
+    asyncio.run(main())

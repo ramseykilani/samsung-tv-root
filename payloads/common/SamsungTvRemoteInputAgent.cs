@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Sockets;
@@ -6,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 internal static class SamsungTvRemoteInputAgent
@@ -392,6 +394,18 @@ internal static class SamsungTvRemoteInputAgent
         }
     }
 
+    private sealed class QueuedKeyEvent
+    {
+        public long Sequence;
+        public long Seconds;
+        public long Microseconds;
+        public ushort Code;
+        public int Value;
+        public string Key;
+        public bool Blocked;
+        public int? ScanCode;
+    }
+
     private static void ForwardEvents(
         TcpClient client,
         Stream stream,
@@ -423,129 +437,200 @@ internal static class SamsungTvRemoteInputAgent
                 Events = PollIn,
             },
         };
-        while (true)
+        // Keep uinput EV_KEY + EV_SYN forwarding completely off the vconf/TCP path so
+        // rapid remote presses never stall between EV_KEY and EV_SYN.
+        BlockingCollection<QueuedKeyEvent> outbound = new BlockingCollection<QueuedKeyEvent>(256);
+        Exception senderError = null;
+        Thread senderThread = new Thread(() =>
         {
-            descriptors[0].ReturnedEvents = 0;
-            descriptors[1].ReturnedEvents = 0;
-            int ready = poll(descriptors, 2, -1);
-            if (ready < 0)
+            try
             {
-                if (Marshal.GetLastWin32Error() == InterruptedSystemCall)
+                foreach (QueuedKeyEvent item in outbound.GetConsumingEnumerable())
                 {
-                    continue;
-                }
-                throw NativeError("poll remote input");
-            }
-            if ((descriptors[1].ReturnedEvents
-                    & (PollError | PollHangup | PollInvalid)) != 0)
-            {
-                return;
-            }
-            if ((descriptors[1].ReturnedEvents & PollIn) != 0)
-            {
-                byte[] probe = new byte[1];
-                int count = client.Client.Receive(probe, 0, 1, SocketFlags.Peek);
-                if (count == 0)
-                {
-                    return;
-                }
-                throw new InvalidDataException(
-                    "remote-input host sent unexpected data");
-            }
-            if ((descriptors[0].ReturnedEvents
-                    & (PollError | PollHangup | PollInvalid)) != 0)
-            {
-                throw new IOException("remote input device disconnected");
-            }
-            if ((descriptors[0].ReturnedEvents & PollIn) == 0)
-            {
-                continue;
-            }
-            while (true)
-            {
-                int count = read(inputDescriptor, buffer, buffer.Length);
-                if (count != eventSize)
-                {
-                    break;
-                }
-                ushort type = BitConverter.ToUInt16(buffer, typeOffset);
-                ushort code = BitConverter.ToUInt16(buffer, codeOffset);
-                int value = BitConverter.ToInt32(buffer, valueOffset);
-                if (type == EventMiscellaneous && code == MiscellaneousScan)
-                {
-                    scanCode = value;
-                }
-                string key;
-                if (!keyNames.TryGetValue(code, out key))
-                {
-                    key = "";
-                }
-                bool block = false;
-                if (type == EventKey)
-                {
-                    bool first = blocked.Contains(code.ToString())
-                        || (!string.IsNullOrEmpty(key) && blocked.Contains(key));
-                    bool original;
-                    if (value == 1)
-                    {
-                        block = first;
-                        pressedBlocked[code] = block;
-                    }
-                    else if (pressedBlocked.TryGetValue(code, out original))
-                    {
-                        block = original;
-                    }
-                    else
-                    {
-                        block = first;
-                    }
-                }
-                if (filter
-                    && !block
-                    && (type == EventKey || type == EventSynchronization))
-                {
-                    forwarder.Forward(buffer);
-                }
-                if (type == EventKey)
-                {
-                    sequence++;
                     WriteAuthenticated(
                         stream,
                         nonce,
                         secret,
                         "EVENT\t"
-                        + sequence
+                        + item.Sequence
                         + "\t"
                         + Convert.ToBase64String(
                             Encoding.UTF8.GetBytes(
                                 EventJson(
-                                    sequence,
-                                    buffer,
+                                    item.Sequence,
+                                    item.Seconds,
+                                    item.Microseconds,
                                     device,
                                     transport,
                                     model,
                                     filter,
-                                    code,
-                                    value,
-                                    key,
-                                    block,
-                                    scanCode))));
-                    if (value == 0)
-                    {
-                        pressedBlocked.Remove(code);
-                    }
-                }
-                if (type == EventSynchronization)
-                {
-                    scanCode = null;
+                                    item.Code,
+                                    item.Value,
+                                    item.Key,
+                                    item.Blocked,
+                                    item.ScanCode))));
                 }
             }
+            catch (Exception exception)
+            {
+                Interlocked.CompareExchange(ref senderError, exception, null);
+                try
+                {
+                    client.Client.Shutdown(SocketShutdown.Both);
+                }
+                catch
+                {
+                }
+            }
+        });
+        senderThread.IsBackground = true;
+        senderThread.Start();
+        try
+        {
+            while (true)
+            {
+                Exception failure = Volatile.Read(ref senderError);
+                if (failure != null)
+                {
+                    throw failure;
+                }
+                descriptors[0].ReturnedEvents = 0;
+                descriptors[1].ReturnedEvents = 0;
+                int ready = poll(descriptors, 2, -1);
+                if (ready < 0)
+                {
+                    if (Marshal.GetLastWin32Error() == InterruptedSystemCall)
+                    {
+                        continue;
+                    }
+                    throw NativeError("poll remote input");
+                }
+                failure = Volatile.Read(ref senderError);
+                if (failure != null)
+                {
+                    throw failure;
+                }
+                if ((descriptors[1].ReturnedEvents
+                        & (PollError | PollHangup | PollInvalid)) != 0)
+                {
+                    return;
+                }
+                if ((descriptors[1].ReturnedEvents & PollIn) != 0)
+                {
+                    byte[] probe = new byte[1];
+                    int count = client.Client.Receive(probe, 0, 1, SocketFlags.Peek);
+                    if (count == 0)
+                    {
+                        return;
+                    }
+                    throw new InvalidDataException(
+                        "remote-input host sent unexpected data");
+                }
+                if ((descriptors[0].ReturnedEvents
+                        & (PollError | PollHangup | PollInvalid)) != 0)
+                {
+                    throw new IOException("remote input device disconnected");
+                }
+                if ((descriptors[0].ReturnedEvents & PollIn) == 0)
+                {
+                    continue;
+                }
+                while (true)
+                {
+                    int count = read(inputDescriptor, buffer, buffer.Length);
+                    if (count != eventSize)
+                    {
+                        break;
+                    }
+                    ushort type = BitConverter.ToUInt16(buffer, typeOffset);
+                    ushort code = BitConverter.ToUInt16(buffer, codeOffset);
+                    int value = BitConverter.ToInt32(buffer, valueOffset);
+                    if (type == EventMiscellaneous && code == MiscellaneousScan)
+                    {
+                        scanCode = value;
+                    }
+                    string key;
+                    if (!keyNames.TryGetValue(code, out key))
+                    {
+                        key = "";
+                    }
+                    bool block = false;
+                    if (type == EventKey)
+                    {
+                        bool first = blocked.Contains(code.ToString())
+                            || (!string.IsNullOrEmpty(key) && blocked.Contains(key));
+                        bool original;
+                        if (value == 1)
+                        {
+                            block = first;
+                            pressedBlocked[code] = block;
+                        }
+                        else if (pressedBlocked.TryGetValue(code, out original))
+                        {
+                            block = original;
+                        }
+                        else
+                        {
+                            block = first;
+                        }
+                    }
+                    if (filter
+                        && !block
+                        && (type == EventKey || type == EventSynchronization))
+                    {
+                        forwarder.Forward(buffer);
+                    }
+                    if (type == EventKey)
+                    {
+                        long seconds = IntPtr.Size == 8
+                            ? BitConverter.ToInt64(buffer, 0)
+                            : BitConverter.ToInt32(buffer, 0);
+                        long microseconds = IntPtr.Size == 8
+                            ? BitConverter.ToInt64(buffer, 8)
+                            : BitConverter.ToInt32(buffer, 4);
+                        sequence++;
+                        QueuedKeyEvent queued = new QueuedKeyEvent
+                        {
+                            Sequence = sequence,
+                            Seconds = seconds,
+                            Microseconds = microseconds,
+                            Code = code,
+                            Value = value,
+                            Key = key,
+                            Blocked = block,
+                            ScanCode = scanCode,
+                        };
+                        if (!outbound.TryAdd(queued))
+                        {
+                            if (block)
+                            {
+                                outbound.Add(queued);
+                            }
+                        }
+                        if (value == 0)
+                        {
+                            pressedBlocked.Remove(code);
+                        }
+                    }
+                    if (type == EventSynchronization)
+                    {
+                        scanCode = null;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            outbound.CompleteAdding();
+            senderThread.Join(1000);
+            outbound.Dispose();
         }
     }
 
     private static string EventJson(
         long sequence,
-        byte[] buffer,
+        long seconds,
+        long microseconds,
         InputDevice device,
         string transport,
         string model,
@@ -556,12 +641,6 @@ internal static class SamsungTvRemoteInputAgent
         bool blocked,
         int? scanCode)
     {
-        long seconds = IntPtr.Size == 8
-            ? BitConverter.ToInt64(buffer, 0)
-            : BitConverter.ToInt32(buffer, 0);
-        long microseconds = IntPtr.Size == 8
-            ? BitConverter.ToInt64(buffer, 8)
-            : BitConverter.ToInt32(buffer, 4);
         int sourceType = ReadCurrentSourceType();
         PresentationSnapshot presentation = ReadPresentationSnapshot();
         return "{"
