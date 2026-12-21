@@ -200,7 +200,7 @@ window.framed = window.framed || {};
   function renderSeasonPick() {
     if (!isSeries() || seasons.length < 1) { seasonEl.innerHTML = ''; seasonCtl = null; return; }
     seasonCtl = F.controls.render(seasonEl, [{
-      id: 'season', name: 'Season', type: 'choice', value: season, options: seasonOptions()
+      id: 'season', name: 'Season', type: 'choice', value: season, options: seasonOptions(), readOnly: seasons.length === 1
     }], function (id, value) {
       season = value;
       openEp = null; epSourcesEl = null;
@@ -240,7 +240,9 @@ window.framed = window.framed || {};
     return min + ' min left';
   }
 
-  function renderEpisodes() {
+  // Reuse the source list when only progress or watched badges change.
+  // Its focused source and expanded descriptions then survive a trip to the player.
+  function renderEpisodes(retainedSources) {
     // Rebuild destroys the focused row; remember the cursor's episode and put it back.
     var active = document.activeElement;
     var focusedId = active && episodesEl.contains(active) ? active._videoId : null;
@@ -279,7 +281,8 @@ window.framed = window.framed || {};
         prog.appendChild(fill); row.appendChild(prog);
       }
       row.addEventListener('click', function () { toggleEpisode(v, row); });
-      episodesEl.appendChild(row);
+      var pair = h('div', 'episode-option');
+      pair.appendChild(row);
       var watch = h('button', 'src-more ep-watch', watched ? 'Mark unwatched' : 'Mark watched');
       watch.setAttribute('data-focusable', '');
       watch.setAttribute('tabindex', '-1');
@@ -287,17 +290,17 @@ window.framed = window.framed || {};
       watch._videoId = v.id;
       watch.addEventListener('click', function () {
         F.media.toggleWatched(cur.cat, cur.item, v.id);
-        renderEpisodes();
-        if (openEp) renderSources();
+        renderEpisodes(epSourcesEl);
         paintPlay();
         var buttons = episodesEl.querySelectorAll('.ep-watch');
         for (var j = 0; j < buttons.length; j++) if (buttons[j]._videoId === v.id) F.nav.focus(buttons[j]);
       });
-      episodesEl.appendChild(watch);
+      pair.appendChild(watch);
+      episodesEl.appendChild(pair);
       if (!firstOfSeason) firstOfSeason = row;
       if (openEp === v) {
         openRow = row;
-        epSourcesEl = h('div', 'ep-sources sources');
+        epSourcesEl = retainedSources || h('div', 'ep-sources sources');
         episodesEl.appendChild(epSourcesEl);
       }
       if (focusedId && focusedId === v.id) F.nav.focus(row);
@@ -511,7 +514,7 @@ window.framed = window.framed || {};
       // Returning to the same title (e.g. from the player): refresh UI only
       if (loaded && cur === incoming) {
         paintPlay();
-        if (isSeries()) { renderEpisodes(); if (openEp) renderSources(); }
+        if (isSeries()) renderEpisodes(epSourcesEl);
         F.nav.setScope(el, { remember: true, initial: playBtn });
         return;
       }

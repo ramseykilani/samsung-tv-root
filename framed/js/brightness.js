@@ -57,9 +57,13 @@
       setOpacity(String((100 - n) / 100));
       lastStep = now;
     }
+    if (F.router.current() === 'settings' && F.settingsBrightness) F.settingsBrightness(n);
     show(n);
     return true;
   }
   document.addEventListener('visibilitychange', function () { if (document.hidden) hide(); });
-  F.brightness = { onKey: onKey, refresh: refresh };
+  F.brightness = {
+    onKey: onKey, refresh: refresh, level: level,
+    set: function (n) { saveBrightness(n); refresh(); }
+  };
 })(window.framed);

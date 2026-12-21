@@ -49,11 +49,11 @@ framed/
 | Area | Done (mechanics) | Left for the design pass |
 |---|---|---|
 | Routing | Hash routes, default = launcher, Back semantics (home = no-op; panel closes first) | — |
-| D-pad | Geometric focus engine, focus never lost, `Left/Right` adjust rows, pointer-remote hover, Tizen RETURN (10009) | Focus **look** (ring colour/width/scale are tokens) |
+| D-pad | Arrow navigation, one focus stop per adjustable setting, OK to activate, Tizen RETURN (10009) to go back | Focus **look** (ring colour/width/scale are tokens) |
 | Launcher | app list (Watch, YouTube, PC, Art, Settings; Mhach vertical list + art miniature), external → `__tvBridge.launch` via `EXTERNAL_APP_IDS`, clock+date | shipped: Mhach design |
-| Art | 16:9 pictures only, whole, inside a thin frame that hugs them (no mat, no crop, no caption); 9 flat frame styles with colour choices, picture grid in the panel, per-picture look memory, persistence, panel focus-trap, `s` key, corner affordance reveal | Panel chrome, any motion |
-| Slideshow | Library seam (`js/library.js`), sequencer (`js/slideshow.js`): off / every N hours / every N days, sequential / seeded shuffle, elapsed-period catch-up on open, Left/Right manual step, `p`/MediaPlayPause toggle, two-layer cross-fade on `--fr-motion`, picture grid in the panel (the one on the wall is marked), persistence | Cross-fade feel (duration/easing via `--fr-motion`), indicator typography, real picture content |
-| Settings | Framed-level only: home-art bezel style, theme chooser with disabled "coming soon" slots, About. All art-level settings live in the Art panel | Real theme list and token blocks, all visuals |
+| Art | 16:9 pictures only, whole, inside a thin frame that hugs them (no mat, no crop, no caption); 9 flat frame styles with colour choices, picture grid in the panel, per-picture look memory, persistence, panel focus, OK to open settings | Panel chrome, any motion |
+| Slideshow | Library seam (`js/library.js`), sequencer (`js/slideshow.js`): off / every N hours / every N days, sequential / seeded shuffle, elapsed-period catch-up on open, Left/Right manual step, Slideshow setting, two-layer cross-fade on `--fr-motion`, picture grid in the panel (the one on the wall is marked), persistence | Cross-fade feel (duration/easing via `--fr-motion`), indicator typography, real picture content |
+| Settings | Live home preview, app brightness, Art settings shortcut and About | Real theme list and token blocks, all visuals |
 | Theme | `html[data-theme]` hook, single token file, `--fr-motion` switch (0ms now) | **Everything in `theme.css`** |
 | Assets | Placeholder test cards + icon | Real imagery and icon |
 
@@ -62,11 +62,11 @@ framed/
 | Route | What | Keys |
 |---|---|---|
 | `#/launcher` (default, home) | App list: Watch · YouTube · PC · Art · Settings (+ art miniature) | ▴ ▾ move · OK open · Back does nothing |
-| `#/art` | Fullscreen picture in a frame, filling the screen; no chrome | ◂ ▸ previous/next picture · `p` / MediaPlayPause slideshow on/off · ▴ ▾ reveal Adjust art · OK or `s` opens the panel · Back closes it, then returns to the previous screen |
-| `#/settings` | Live home preview · Theme · Art settings · About | ▴ ▾ row · ◂ ▸ adjust · Back → home |
-| `#/media` | Watch home, modelled on Stremio: **Board** (Continue + My List rows, then a row per catalog), Browse (one catalog, paged, with its genre filter), My List (sortable, type-filtered), Continue, Addons; Search over all of it | ▴ ▾ browse · ◂ ▸ switch catalog/shelf/filter · OK open · red (`s`) save · green (`w`) mark watched · Back clears search, then → home |
-| `#/media-item` | Detail: backdrop, poster, title, year/genres/rating/cert/country, cast & director, description, Save/Resume/Mark watched/Dismiss actions, episodes (series), stream list with quality tags | ▴ ▾ move · OK act / play (or quiet refusal for unplayable sources) · Back → browse |
-| `#/media-play` | Playback on the native HTML5 `<video>`, resuming at the saved position; next-episode popup + source selection for series | OK on timeline plays or pauses · ◂ ▸ skip 10 s, hold for larger jumps · ▾ opens the action strip · green (`c`) playback panel (speed · subtitles · audio · autoplay) · media keys · Back closes visible controls first, then → detail (position kept) |
+| `#/art` | Fullscreen picture in a frame, filling the screen; no chrome | ◂ ▸ previous/next picture · ▴ ▾ reveal Adjust art · OK opens the panel · Back closes it, then returns to the previous screen |
+| `#/settings` | Live home preview · App brightness · Art settings · About | ▴ ▾ row · ◂ ▸ adjust · OK on Art settings opens the panel · Back restores Settings, then home |
+| `#/media` | Watch home, modelled on Stremio: **Board** (Continue + My List rows, then a row per catalog), Browse (one catalog, paged, with its genre filter), My List (sortable, type-filtered), Continue, Addons; Search over all of it | ▴ ▾ browse · ◂ ▸ switch catalog/shelf/filter · OK open · Back clears search, then → home |
+| `#/media-item` | Detail: backdrop, poster, title, year/genres/rating/cert/country, cast & director, description, Save/Resume/Mark watched/Dismiss actions, episodes (series), stream list with quality tags | ▴ ▾ move · ▸ episode and source actions · OK select or play · Back → browse |
+| `#/media-play` | Playback on the native HTML5 `<video>`, resuming at the saved position; next-episode popup + source selection for series | OK on timeline plays or pauses · ◂ ▸ skip 10 s, hold for larger jumps · ▾ opens the action strip · OK opens the selected menu · Back closes visible controls first, then → detail (position kept) |
 
 Art options are persisted **per picture** in `localStorage["framed.artPer"]`; the most
 recent look in `localStorage["framed.art"]` is the default for pictures without their own
@@ -188,13 +188,11 @@ var MEDIA_ADDONS = [
   Browse shelf is the Discover view: one catalog as a paged grid plus the filters the
   catalog itself declares (`extra` options such as genre, sent back as protocol extras).
   Catalog results are de-duplicated by `type:id`.
-- **My List:** Save from the detail screen, or the remote's red button (`s` on a desktop
-  keyboard) on a focused poster. Like Stremio's library, anything you actually play is
+- **My List:** Choose Save to My List on the detail screen. Like Stremio's library, anything you actually play is
   added automatically. Saved titles open again without their catalog being browsed — the
   snapshot revives its addon reference for meta/streams. The shelf sorts by recently
   added / name / last watched and filters by movie vs series.
-- **Watched state:** green button (`w`) on a poster, or Mark watched on the detail screen
-  (per episode for series), sets the ✓ Watched indicator; finishing a title (>92 %) marks
+- **Watched state:** Select Mark watched on the detail screen or beside the episode to set the ✓ Watched indicator. Finishing a title (>92 %) marks
   it automatically, and "Remove from Continue Watching" dismisses a resume point without
   un-saving the title.
 - **Addons shelf:** Stremio's Addons page, TV edition — installed addons with manifest
@@ -204,7 +202,7 @@ var MEDIA_ADDONS = [
   secret-bearing URLs and is applied on top.
 - **Player menus:** Subtitles, Speed, and Sound each open a dedicated popup. Left/Right
   adjust the focused setting; Back closes the popup and restores its button. Options
-  (also green / `c`) selects what happens at the end: play the next episode, ask, return
+  selects what happens at the end: play the next episode, ask, return
   to Art, or return to details. The choice persists in `framed.watch.prefs.endBehavior`;
   existing autoplay preferences migrate automatically. Autoplay waits for the video
   to finish; without a next episode, the finished screen remains.
@@ -225,7 +223,7 @@ var MEDIA_ADDONS = [
   Captions temporarily move above the playback controls while those are visible.
   Background offers Off (the default), solid Black, or the original translucent Tinted
   box. The choice applies immediately to both playback engines and persists for future videos.
-- **Search history:** the last eight searches sit under the keyboard as one-click chips.
+- **Search history:** the last eight searches appear under the keyboard. Choose one with OK.
 - **Continue Watching:** the player writes its position (throttled, and on pause/Back) and
   seeks back to it on entry; the shelf lists in-progress titles newest first, cards and
   episode rows show % watched, and series reopen on the episode holding the resume point.
@@ -457,26 +455,26 @@ Open `index.html` directly (file://) or serve the folder:
 cd framed && python3 -m http.server 8765   # http://localhost:8765/
 ```
 
-Use the arrow keys as a D-pad, Enter for OK and Escape for Back. Tab and Shift+Tab
-move within the active screen or dialog. Left and Right adjust values and stop at
-the limits. OK keeps the current value. You can also click an option or slider directly.
+Use the four arrow keys, Enter for OK and Escape for Back. Left and Right change the
+focused setting immediately. The chevrons show which directions are available.
+OK on a value keeps it unchanged.
 
-- **Art** opens from the home picture or the Art menu entry. Move the pointer or press
-  Up or Down to reveal controls. Press `s` to toggle the panel and `p` to toggle the slideshow.
-- **Search** accepts typing and paste. Backspace deletes a character and Enter submits
-  typed text. With the D-pad, select each key with OK and choose Search when ready.
-- **Playback** supports clicking the video to play or pause and clicking the timeline to
-  seek when the server supports it. Back hides the controls before leaving playback.
+- **Art** opens from its home menu entry. OK opens the panel. Back closes it.
+  When opened from Settings, Back returns directly to the Art settings row.
+- **Search** opens on the first letter. Use OK to enter characters. The row above
+  the letters contains Search, Space, Delete, Clear and Shift. Back cancels.
+- **Playback** starts on the timeline. OK pauses or resumes. Left and Right preview
+  a jump. OK applies it immediately and Back cancels it before it takes effect.
+  Down reaches the actions, and Up returns to the timeline. Back closes a menu,
+  then hides the controls, then returns to the title.
 
-The app scales its 1920×1080 canvas to fit the window. Run `node tests/test_framed_ux.js`
-from the repository root with Playwright and Chromium to check navigation, layout,
-pointer controls and playback using the bundled demo.
+Run `node tests/test_framed_ux.js` from the repository root with Playwright and
+Chromium to walk through all six screens with the remote and the bundled demo.
 
 ## Replacing the theme (for the design session)
 
 1. Replace `css/theme.css`. Keep the variable names (or rename them and update
-   `app.css`). Add `html[data-theme="<name>"] { … }` blocks for each theme; `settings.js` sets
-   `data-theme` from the Theme control — edit its option list there.
+   `app.css`). Set the theme on the root element in `index.html`.
 2. `--fr-motion` is `0ms` in the scaffold; `app.css` already applies it to focus, selection and
    panel changes, so motion is switched on from the token file.
 3. The frames are the four `FRAMES` in `js/screens/art.js` (each a moulding × liner pair); their
@@ -513,13 +511,12 @@ remote's RETURN key (keyCode `10009`) reaches the page instead of closing the ap
 - `localStorage` persistence with an in-memory fallback if the runtime denies it.
 - Slideshow timers are plain `setTimeout`s and are cleared whenever the Art screen is left; the
   TV may suspend timers when the app is backgrounded — catch-up on entry covers that case.
-- `cursor: none` by default; a real pointer movement (`body.has-pointer`) shows it and lets hover move focus.
 
-### Channel-button brightness (app-only)
+### App brightness
 
-Channel Up/Down changes Framed's non-Art screens in 5-point steps between 5%
-and 100%, with a percentage bar at the top right for two seconds after the last
-press. The setting is saved as `settings.appBrightness`, independently of Art's
+Open Settings → App brightness and press Left or Right to adjust Framed's
+non-Art screens in 5-point steps between 5% and 100%. The optional Channel
+Up/Down shortcut also displays a percentage bar for two seconds. The setting is saved as `settings.appBrightness`, independently of Art's
 manual and adaptive brightness. The bar does not take focus. Art ignores these
 adjustments and shows a reminder that it has its own brightness settings.
 

@@ -19,16 +19,9 @@ window.framed = window.framed || {};
 
   // Share the live miniature with Settings so the preview matches the launcher.
   F.homePreview = function (container) {
-    if (artPreview.parentElement !== container) {
-      container.appendChild(artPreview);
-      artPreview.setAttribute('aria-label', container === home ? 'Open Art' : 'Open Art settings');
-    }
+    if (artPreview.parentElement !== container) container.appendChild(artPreview);
     paintArt();
   };
-  artPreview.addEventListener('click', function () {
-    if (F.router.current() === 'settings') F.art.openSettings();
-    else F.router.go('art');
-  });
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -49,7 +42,7 @@ window.framed = window.framed || {};
   el.addEventListener('focusin', function (e) {
     var tile = e.target instanceof Element ? e.target.closest('.tile') : null;
     var app = tile && tile.getAttribute('data-app');
-    artPreview.classList.toggle('is-lit', e.target === artPreview || app === 'art');
+    artPreview.classList.toggle('is-lit', app === 'art');
     if (app === 'media' && F.media && F.media.warm) F.media.warm();
   });
   window.addEventListener('resize', function () { if (!el.hidden) paintArt(); });

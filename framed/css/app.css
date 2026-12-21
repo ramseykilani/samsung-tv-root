@@ -15,14 +15,10 @@ body {
   color: var(--fr-color-text);
   background: var(--fr-color-bg);
   -webkit-font-smoothing: antialiased;
-  cursor: none;                       /* TV: no pointer. Shown again while a pointer actually moves. */
+  cursor: none;
 }
-body.has-pointer { cursor: default; }
 *, *::before, *::after { box-sizing: border-box; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: inherit; cursor: inherit; }
-body.has-pointer button:enabled, body.has-pointer .control--action, body.has-pointer .range, body.has-pointer .timeline { cursor: pointer; }
-body.has-pointer button:disabled, body.has-pointer [data-gated="true"] { cursor: not-allowed; }
-button:active, button.is-pressed { opacity: var(--fr-press-opacity); }
 :where(button, [data-focusable]):focus { outline: none; }  /* focus is drawn explicitly below, never left to UA defaults */
 [hidden] { display: none !important; }
 
@@ -30,8 +26,6 @@ button:active, button.is-pressed { opacity: var(--fr-press-opacity); }
 .screen { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; }
 
 /* ---------- masthead ---------- */
-.mast:not(.mast--home), .panel__head { display: flex; align-items: center; justify-content: space-between; gap: var(--fr-space-4); }
-.mast .act, .panel__head .act, .settings__art { border: var(--fr-border-width) solid var(--fr-color-border-strong); }
 .mast { padding: var(--fr-space-8) var(--fr-gutter) 0; }
 .mast__clock {
   font-family: var(--fr-font-display); font-size: var(--fr-font-size-display); font-weight: var(--fr-font-weight-display);
@@ -83,25 +77,34 @@ button:active, button.is-pressed { opacity: var(--fr-press-opacity); }
   transition: opacity var(--fr-motion-reveal);
 }
 .home__art.is-lit::after, .settings__preview .home__art::after { opacity: 0; }
-.home__art:focus { outline: var(--fr-focus-ring-width) solid var(--fr-color-focus); outline-offset: var(--fr-focus-gap); }
 
 /* ---------- controls (shared by Art panel + Settings): one focusable row each ---------- */
 .control {
   position: relative;
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name value" "track track";
+  display: grid; grid-template-columns: minmax(0, 1fr) fit-content(54%); grid-template-areas: "name value"; align-items: center;
   gap: var(--fr-space-3) var(--fr-space-4); padding: var(--fr-space-4) var(--fr-space-5); margin: 0 calc(var(--fr-space-5) * -1);
   border-radius: var(--fr-radius);
 }
-.control__name { grid-area: name; font-size: var(--fr-font-size-label); letter-spacing: var(--fr-letter-spacing-label); color: var(--fr-color-text-muted); }
+.control__name { grid-area: name; overflow-wrap: anywhere; font-size: var(--fr-font-size-label); letter-spacing: var(--fr-letter-spacing-label); color: var(--fr-color-text-muted); }
 .control__value {
-  grid-area: value; font-family: var(--fr-font-display); font-size: var(--fr-font-size-label); font-weight: var(--fr-font-weight-strong);
+  grid-area: value; text-align: right; min-width: 0; overflow-wrap: anywhere; font-family: var(--fr-font-display); font-size: var(--fr-font-size-label); font-weight: var(--fr-font-weight-strong);
   font-variant-numeric: lining-nums tabular-nums;
 }
 .control__track { grid-area: track; min-width: 0; }
 .control__help { display: none; }
-.control--choice .control__value, .control--action .control__track { display: none; }
-.control--action { grid-template-areas: "name value"; }
+.control--range { grid-template-areas: "name value" "track track"; }
 .control--action .control__value { color: var(--fr-color-focus-text); }
+.control--choice .control__value, .control--swatch .control__value {
+  position: relative; padding-inline: var(--fr-space-5);
+}
+.control--swatch .control__value { border-bottom: var(--fr-focus-bar) solid var(--swatch); }
+.control:focus .control__value { color: var(--fr-color-focus-text); }
+.control:focus.has-prev .control__value::before, .control:focus.has-next .control__value::after {
+  position: absolute; top: 50%; transform: translateY(-50%); line-height: 1;
+  font-size: var(--fr-font-size-heading); color: var(--fr-color-focus-text);
+}
+.control:focus.has-prev .control__value::before { content: "‹"; left: 0; }
+.control:focus.has-next .control__value::after { content: "›"; right: 0; }
 .control:focus, .control.is-focused {
   background: var(--fr-color-surface-raised);
   box-shadow: inset var(--fr-focus-bar) 0 0 0 var(--fr-color-focus);
@@ -109,39 +112,13 @@ button:active, button.is-pressed { opacity: var(--fr-press-opacity); }
 .control:focus .control__name, .control.is-focused .control__name { color: var(--fr-color-text); }
 
 /* range: hairline track, fill, upright thumb */
-.range { position: relative; height: var(--fr-target); }
+.range { position: relative; height: var(--fr-space-5); }
 .range::before, .range__fill { position: absolute; left: 0; top: 50%; transform: translateY(-50%); height: var(--fr-timeline-h); }
 .range::before { content: ""; width: 100%; background: var(--fr-color-border-strong); }
 .range__fill { background: var(--fr-color-text-faint); }
 .range__thumb { position: absolute; top: 50%; width: 0.6rem; height: 3.2rem; margin-left: -0.3rem; transform: translateY(-50%); background: var(--fr-color-text-muted); }
 .control:focus .range__fill, .control.is-focused .range__fill { background: var(--fr-color-focus); }
 .control:focus .range__thumb, .control.is-focused .range__thumb { background: var(--fr-color-text); }
-
-/* choice: words; the committed one is ink with a seal bar beneath */
-.choice { display: flex; flex-wrap: wrap; gap: var(--fr-space-2); }
-.choice__opt {
-  min-width: var(--fr-option-width); max-width: 100%; min-height: var(--fr-target);
-  padding: var(--fr-space-1) var(--fr-space-3); text-align: center; overflow-wrap: anywhere;
-  font-size: var(--fr-font-size-label); color: var(--fr-color-text); background: var(--fr-option-ground);
-  scroll-margin-block: var(--fr-space-3);
-}
-.choice__opt[data-selected="true"], .media-key[data-selected="true"] {
-  color: var(--fr-color-text); background: var(--fr-selected-ground); box-shadow: inset 0 calc(-1 * var(--fr-focus-ring-width)) var(--fr-color-selected);
-}
-body.has-pointer .choice__opt:enabled:hover, body.has-pointer .swatch:enabled:hover {
-  outline: var(--fr-focus-ring-width) solid var(--fr-color-focus); outline-offset: calc(-1 * var(--fr-focus-ring-width));
-}
-.choice__opt:disabled { color: var(--fr-color-disabled); background: none; }
-
-/* swatches: colour squares; the committed one carries a seal outline */
-.swatches { display: flex; flex-wrap: wrap; gap: var(--fr-space-4); padding: var(--fr-space-1) 0; }
-.swatch { width: 6.4rem; height: 6.4rem; border: var(--fr-border-width) solid var(--fr-color-border-strong); border-radius: var(--fr-radius); }
-.swatch[data-selected="true"] { outline: 0.4rem solid var(--fr-color-selected); outline-offset: 0.4rem; }
-.swatch--custom { position: relative; }
-.swatch--custom::after {
-  content: "+"; position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center;
-  font-family: var(--fr-font-display); font-weight: var(--fr-font-weight-display); font-size: var(--fr-font-size-heading); color: var(--fr-color-text-muted);
-}
 
 /* ---------- art settings panel (right-hand drawer, focus-trapped while open) ---------- */
 .panel {
@@ -203,15 +180,13 @@ body.has-pointer .choice__opt:enabled:hover, body.has-pointer .swatch:enabled:ho
 /* The temporary Art controls stay clear of the image when idle. */
 .art-corner {
   position: absolute; z-index: 4; right: var(--fr-space-5); bottom: var(--fr-space-5);
-  min-width: var(--fr-target); min-height: var(--fr-target); font-size: var(--fr-font-size-label); padding: var(--fr-space-2) var(--fr-space-4);
+  font-size: var(--fr-font-size-label); padding: var(--fr-space-2) var(--fr-space-4);
   color: var(--fr-color-text); background: var(--fr-color-bg); border-radius: var(--fr-radius);
   opacity: 0;
   transition: opacity var(--fr-motion);
 }
-.art-back { left: var(--fr-space-5); right: auto; }
-.screen--art:not(.show-chrome) .art-corner { pointer-events: none; }
 .screen--art.show-chrome .art-corner { opacity: 1; }
-.screen--art.show-chrome .art-corner:focus, .screen--art.show-chrome .art-corner.is-focused, .art-corner:hover:focus {
+.screen--art.show-chrome .art-corner:focus, .screen--art.show-chrome .art-corner.is-focused {
   opacity: 1; box-shadow: inset 0 calc(var(--fr-focus-bar) * -1) 0 0 var(--fr-color-focus);
 }
 .screen--art.panel-open .art-corner { display: none; }
@@ -224,7 +199,10 @@ body.has-pointer .choice__opt:enabled:hover, body.has-pointer .swatch:enabled:ho
 }
 .settings__col .control { margin-bottom: var(--fr-space-3); }
 .settings__preview { --fr-home-art-width: 74.4rem; text-align: center; }
-.settings__art { margin-top: var(--fr-space-5); color: var(--fr-color-text); }
+.settings .legend { margin-top: var(--fr-space-6); }
+#settings-links:focus-within + .legend .hint-adjust,
+#settings-home:focus-within ~ .legend .hint-open { display: none; }
+.settings .legend__item:first-child { margin-left: 0; }
 .floor-preview { position: relative; width: 48rem; height: 27rem; margin-top: var(--fr-space-3); background: url("../assets/art/marsh.jpg") center / cover no-repeat; }
 .floor-preview::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: var(--fr-floor-black); opacity: var(--floor-dim, 0.9); }
 .about { padding: 0 var(--fr-gutter) var(--fr-space-7); color: var(--fr-color-text-faint); }
@@ -262,7 +240,7 @@ body.has-pointer .choice__opt:enabled:hover, body.has-pointer .swatch:enabled:ho
  * .shelf-btn, .media-more, .media-key and .media-action are this part under older names; they keep
  * working (same rules) until the markup is renamed. New markup uses .act only. */
 .act, .shelf-btn, .media-more, .media-key, .media-action {
-  display: inline-block; min-height: var(--fr-target); padding: var(--fr-space-2) var(--fr-space-5);
+  display: inline-block; padding: var(--fr-space-2) var(--fr-space-5);
   font-size: var(--fr-font-size-label); color: var(--fr-color-text-muted); white-space: nowrap;
   border-radius: var(--fr-radius);
 }
@@ -356,15 +334,14 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
 .legend__item + .legend__item { margin-left: var(--fr-space-5); }
 
 /* ---------- controls: a visible reason line, and gated rows ---------- */
-.control--noted { grid-template-areas: "name value" "track track" "note note"; }
+.control--noted { grid-template-areas: "name value" "note note"; }
+.control--range.control--noted { grid-template-areas: "name value" "track track" "note note"; }
 .control__note {
-  grid-area: note; margin-top: calc(var(--fr-space-2) * -1);
+  grid-area: note;
   font-family: var(--fr-font-display); font-style: italic; font-size: var(--fr-font-size-body); color: var(--fr-color-text-muted);
 }
 .control[data-gated="true"] .control__name,
 .control[data-gated="true"]:focus .control__name, .control[data-gated="true"].is-focused .control__name { color: var(--fr-color-text-muted); }
-.control[data-gated="true"] .choice__opt { color: var(--fr-color-disabled); }
-.control[data-gated="true"] .choice__opt[data-selected="true"] { color: var(--fr-color-text-muted); box-shadow: inset 0 -0.3rem 0 0 var(--fr-color-disabled); }
 .control[data-gated="true"]:focus, .control[data-gated="true"].is-focused { box-shadow: inset var(--fr-focus-bar) 0 0 0 var(--fr-color-focus-dim); }
 .control[data-fault="true"] .control__note { color: var(--fr-color-text); }
 .control[data-fault="true"] { box-shadow: inset var(--fr-focus-bar) 0 0 0 var(--fr-color-error); }
@@ -377,10 +354,8 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
  * so a poster is one size wherever it hangs. */
 .mast--tight { padding-top: var(--fr-space-4); }
 .screen--media .mast__word, .screen--media-item .mast__word { font-size: var(--fr-font-size-heading); }
-.media-cats { display: block; max-width: 100%; }
-.media-cats .control { grid-template-areas: "track track"; padding-top: var(--fr-space-2); padding-bottom: var(--fr-space-2); }
-.media-cats .control__name { display: none; }
-.media-cats .control { margin-inline: 0; padding-inline: var(--fr-space-3); }
+.media-cats { display: block; width: var(--fr-home-art-width); max-width: 100%; }
+.media-cats .control { margin-inline: 0; padding: var(--fr-space-2) var(--fr-space-5); }
 .media-browse { --poster-gap: var(--fr-space-5); flex: 1; overflow-y: auto; padding: var(--fr-space-4) var(--fr-gutter) var(--fr-space-8); scrollbar-width: none; }
 .media-browse::-webkit-scrollbar { display: none; }
 .media-status { margin-top: 0; }
@@ -470,15 +445,21 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
   border-bottom: var(--fr-border-width) solid var(--fr-color-border-strong);
   font-family: var(--fr-font-display); font-size: var(--fr-font-size-heading); color: var(--fr-color-text);
 }
-/* Ten character keys or six actions fit the same width, including their gaps. */
-.media-keys__grid { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: var(--fr-space-2); }
+/* The top row has two columns per action. Focus starts on the first letter. */
+.media-keys__grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: var(--fr-space-2); }
 .media-key {
-  min-width: 0; grid-column: span 3; padding-inline: var(--fr-space-1);
+  min-width: 0; padding-inline: var(--fr-space-1);
   text-align: center; background: var(--fr-option-ground); color: var(--fr-color-text);
 }
-.media-key--action { grid-column: span 5; margin-top: var(--fr-space-3); }
-.media-key.act--fill { color: var(--fr-color-on-act); background: var(--fr-color-act); }
-.media-key:focus { outline: var(--fr-focus-ring-width) solid var(--fr-color-focus); outline-offset: 0; box-shadow: none; }
+.media-key--action { order: -1; grid-column: span 2; margin-bottom: var(--fr-space-3); }
+.media-key[data-selected="true"] {
+  color: var(--fr-color-text); background: var(--fr-selected-ground); box-shadow: inset 0 calc(-1 * var(--fr-focus-ring-width)) var(--fr-color-selected);
+}
+.media-key.act--fill { color: var(--fr-color-focus-text); background: var(--fr-option-ground); }
+.media-key:focus {
+  color: var(--fr-color-on-act); background: var(--fr-color-act);
+  outline: var(--fr-focus-ring-width) solid var(--fr-color-focus); outline-offset: 0; box-shadow: none;
+}
 .media-key--chip { max-width: 100%; text-overflow: ellipsis; overflow: hidden; padding-inline: var(--fr-space-3); }
 .media-status, .media-addon, .media-row__title, .media-detail__info, .veil, .player__sub-line { overflow-wrap: anywhere; }
 
@@ -488,10 +469,9 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
  * in place beneath it. Movies show the sources straight after the actions. */
 .media-detail {
   position: relative; flex: 1; overflow-y: auto; scrollbar-width: none;
-  display: flex; gap: var(--fr-space-8); padding: var(--fr-space-5) var(--fr-gutter) var(--fr-space-7); align-items: flex-start;
+  display: flex; gap: var(--fr-space-8); padding: var(--fr-space-7) var(--fr-gutter); align-items: flex-start;
 }
 .media-detail::-webkit-scrollbar { display: none; }
-.screen--media-item .mast { z-index: 1; }
 .media-detail__backdrop {
   position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none;
   background: center / cover no-repeat; opacity: var(--fr-backdrop-opacity);
@@ -514,7 +494,6 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
 /* two tiers, whatever the label lengths: Play (and, when gated, its reason) alone on the first line;
  * the viewer's quiet actions on the second. The ::before is the line break. */
 .media-actions { gap: var(--fr-space-3) var(--fr-space-4); }
-.media-actions .act:not(.act--fill), .player__strip .act { border: var(--fr-border-width) solid var(--fr-color-border-strong); }
 .media-actions > .act--fill { order: 0; }
 .media-actions > .act__why { order: 1; margin-left: var(--fr-space-2); }
 .media-actions::before { content: ""; order: 2; flex-basis: 100%; height: 0; }
@@ -555,8 +534,7 @@ html[data-motion="reduced"] .wait__tick { -webkit-animation: none; animation: no
 .ep[data-open="true"] .ep__title { color: var(--fr-color-text); }
 .ep[data-open="true"] .ep__title span { box-shadow: inset 0 -0.3rem 0 0 var(--fr-color-selected); }
 .ep-sources { margin: var(--fr-space-2) 0 var(--fr-space-5) calc(6.4rem + var(--fr-space-4)); }   /* hangs under the title column: num column + gap */
-/* rows hang their focus ground out into the margin on both sides, so text lines up with the column */
-.ep, .src, .src-more { width: calc(100% + var(--fr-space-5) * 2); }
+
 
 /* ---------- sources ----------
  * One row per stream: quality, source name and size; the file line and one plain flag beneath.
@@ -667,8 +645,8 @@ html[data-playback-engine="avplay"], html[data-playback-engine="avplay"] body { 
 .player__times { margin-left: auto; font-family: var(--fr-font-display); font-size: var(--fr-font-size-label); color: var(--fr-color-text-muted); font-variant-numeric: lining-nums tabular-nums; }
 .player__now { color: var(--fr-color-text); }
 
-/* timeline: the focusable is the tall padded box; the track is the hairline inside it */
-.timeline { min-height: var(--fr-target); position: relative; display: block; width: 100%; padding: var(--fr-space-4) 0; }
+/* Timeline focus is drawn on the playhead. */
+.timeline { position: relative; display: block; width: 100%; padding: var(--fr-space-4) 0; }
 .timeline__track { position: relative; height: var(--fr-timeline-h); background: var(--fr-color-track); }
 .timeline__buffered, .timeline__played, .timeline__span { position: absolute; top: 0; bottom: 0; left: 0; }
 .timeline__buffered { background: var(--fr-color-buffered); }
@@ -764,7 +742,6 @@ html[data-playback-engine="avplay"], html[data-playback-engine="avplay"] body { 
 }
 .panel__group:first-of-type { margin-top: 0; }
 .panel__body .control { margin-bottom: var(--fr-space-2); }
-.panel__body .control--noted .control__note { margin-top: 0; }
 .panel__foot { padding: var(--fr-space-4) var(--fr-space-7) var(--fr-space-6); border-top: var(--fr-border-width) solid var(--fr-color-border); }
 
 /* App brightness: above web/native video, below its readable indicator.
@@ -789,7 +766,7 @@ html[data-playback-engine="avplay"], html[data-playback-engine="avplay"] body { 
   will-change: transform;
 }
 
-/* Instant tactile click confirmation on Frame 1 (nav.js toggles .is-pressed on OK). */
+/* Immediate feedback for OK. */
 .tile.is-pressed,
 .act.is-pressed,
 .shelf-btn.is-pressed,
@@ -828,4 +805,15 @@ html[data-playback-engine="avplay"], html[data-playback-engine="avplay"] body { 
 
 /* Source descriptions preserve addon line breaks and long release filenames. */
 .src-description { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; padding: var(--fr-space-4); color: var(--fr-color-text-muted); }
-.ep-watch { width: auto; margin-left: calc(6.4rem + var(--fr-space-4)); }
+/* Up/Down scan the list. Right reaches the secondary action on that row. */
+.episode-option, .source-option {
+  display: grid; grid-template-columns: minmax(0, 1fr) 25rem;
+  margin-left: calc(var(--fr-space-5) * -1);
+  border-bottom: var(--fr-border-width) solid var(--fr-color-border);
+}
+.episode-option .ep, .source-option .src { min-width: 0; margin: 0; }
+.episode-option .ep-watch, .source-option .src-more {
+  margin: 0; border: 0; align-items: center; justify-content: flex-end;
+  font-size: var(--fr-font-size-body); text-align: right;
+}
+.src-description { grid-column: 1 / -1; }

@@ -49,7 +49,6 @@ window.framed = window.framed || {};
   var kbText = '';
   var kbMode = 'search';   // 'search' | 'addon'
   var kbShift = false;
-  var typing = false;
   var returnItem = null;
   var wantInitialFocus = false; // entering Watch should land on content, not the toolbar
   var _returnState = null;      // saved before navigating to detail, restored on re-entry
@@ -293,7 +292,7 @@ window.framed = window.framed || {};
     var filters = (cat && cat.filters) || [];
     var genreFilter = null;
     filters.forEach(function (f) { if (f.name === 'genre') genreFilter = f; });
-    filterEl.hidden = !genreFilter || view !== 'browse';
+    filterEl.hidden = !genreFilter || !genreFilter.options.length || view !== 'browse';
     if (!genreFilter) { genre = ''; filterEl.innerHTML = ''; return; }
     var opts = [{ value: '', label: 'All genres' }].concat(genreFilter.options.map(function (g) { return { value: g, label: g }; }));
     if (!genreFilter.options.length || (genre && genreFilter.options.indexOf(genre) === -1)) genre = '';
@@ -466,7 +465,7 @@ window.framed = window.framed || {};
         return ((pb && pb.at) || 0) - ((pa && pa.at) || 0);
       });
       showEntries(saved.map(function (it) { return { cat: null, item: it }; }),
-        'My List is empty. Open a title and choose "Save to My List", or press the red button on a poster.');
+        'My List is empty. Open a title and choose "Save to My List".');
       if (saved.length) setStatus(saved.length + (saved.length === 1 ? ' title' : ' titles') + ' in My List');
     } else {
       var cont = F.media.continueItems();
@@ -495,9 +494,7 @@ window.framed = window.framed || {};
     confirmEl.hidden = true;
     F.nav.setScope(el);
   }
-  confirmEl.addEventListener('click', function (e) {
-    if (e.target === confirmEl) cancelRemoval();
-  });
+  document.getElementById('addon-cancel').addEventListener('click', cancelRemoval);
   removeBtn.addEventListener('click', function () {
     var addon = pendingAddon;
     cancelRemoval();
@@ -529,7 +526,7 @@ window.framed = window.framed || {};
     gridEl.classList.add('is-board');
     gridEl.innerHTML = '';
     moreBtn.hidden = true;
-    gridEl.appendChild(addonRow('＋ Install addon from URL…', 'Type or paste a manifest URL with the keyboard', function () { openKeyboard('addon'); }));
+    gridEl.appendChild(addonRow('＋ Install addon from URL…', 'Enter the manifest URL with the on-screen keyboard', function () { openKeyboard('addon'); }));
     setStatus('Loading addons…');
     F.media.addonList(function (list) {
       if (el.hidden || token !== loadToken) return;
@@ -587,6 +584,8 @@ window.framed = window.framed || {};
 
   function clearSearch() {
     query = '';
+    wantInitialFocus = false;
+    F.nav.focus(shelvesEl.querySelector('[data-shelf="search"]'));
     paintShelves();
     applyView();
   }
@@ -665,7 +664,7 @@ window.framed = window.framed || {};
     var cur = F.media.picked();
     if (cur >= cats.length) cur = 0;
     F.controls.render(catsEl, [
-      { id: 'catalog', name: 'Catalog', type: 'choice', value: cur, options: opts }
+      { id: 'catalog', name: 'Catalog', type: 'choice', value: cur, options: opts, hidden: !opts.length, readOnly: opts.length < 2 }
     ], function (id, v) {
       F.media.pick(v);
       genre = '';
@@ -702,15 +701,15 @@ window.framed = window.framed || {};
         })(row[i]);
       }
     });
-    [['Shift', function () {
-      kbShift = !kbShift; buildKeyboard();
-      var btns = keysGrid.querySelectorAll('.media-key');
-      for (var k = 0; k < btns.length; k++) {
-        if (btns[k].textContent === 'Shift') { F.nav.focus(btns[k]); break; }
-      }
-    }],
+    // Actions sit above the letters. Up from the initial key reaches Search.
+    [[kbMode === 'addon' ? 'Install' : 'Search', submitKeyboard],
      ['Space', function () { kbText += ' '; }], ['Delete', function () { kbText = kbText.slice(0, -1); }],
-     ['Clear', function () { kbText = ''; }], [kbMode === 'addon' ? 'Install' : 'Search', function () { submitKeyboard(); }], ['Cancel', function () { closeKeyboard(); }]
+     ['Clear', function () { kbText = ''; }],
+     ['Shift', function () {
+       kbShift = !kbShift;
+       buildKeyboard();
+       F.nav.focus(keysGrid.querySelector('[data-selected]'));
+     }]
     ].forEach(function (pair) {
       var b = document.createElement('button');
       b.className = 'media-key media-key--action';
@@ -745,7 +744,6 @@ window.framed = window.framed || {};
   }
 
   function openKeyboard(mode) {
-    typing = false;
     wantInitialFocus = false;
     returnItem = null;
     kbMode = mode || 'search';
@@ -765,22 +763,11 @@ window.framed = window.framed || {};
     F.nav.setScope(el, { remember: true });
   }
 
-  keysEl.addEventListener('click', function (e) {
-    if (e.target === keysEl) closeKeyboard();
-  });
-  document.addEventListener('paste', function (e) {
-    if (!kbOpen || el.hidden || !e.clipboardData) return;
-    e.preventDefault();
-    kbText += e.clipboardData.getData('text/plain').trim();
-    typing = true;
-    paintQuery();
-  });
-
   function submitKeyboard() {
     var text = kbText.trim();
     var mode = kbMode;
+    if (!text) { F.nav.focus(keysGrid.firstElementChild); return; }
     closeKeyboard();
-    if (!text) return;
     if (mode === 'addon') {
       setStatus('Contacting addon…');
       F.media.addAddon(text, function (ok, msg) {
@@ -788,7 +775,7 @@ window.framed = window.framed || {};
         if (ok) refreshCats(function () { if (view === 'addons') loadAddons(msg); });
         else if (view === 'addons') loadAddons();
       });
-    } else runSearch(text);
+    } else { wantInitialFocus = true; runSearch(text); }
   }
 
   moreBtn.addEventListener('click', function () {
@@ -915,16 +902,16 @@ window.framed = window.framed || {};
       paintShelves();
       if (cats.length) buildTools();
 
+      // Set scope before rendering. Cached content can take focus synchronously.
+      F.nav.setScope(el, { remember: false, initial: initialShelf });
       if (savedQuery) {
         runSearch(savedQuery);
-        F.nav.setScope(el, { remember: true, initial: initialShelf });
         return;
       }
 
       var expectMore = !cats.length && (view === 'board' || view === 'browse');
       applyView(expectMore);
       var enterToken = loadToken;
-      F.nav.setScope(el, { remember: true, initial: initialShelf });
 
       function syncLiveCats(isFinal) {
         if (el.hidden) return;
@@ -968,22 +955,10 @@ window.framed = window.framed || {};
       return false; // router takes us home
     },
     onKey: function (e) {
-      if (kbOpen) {
-        if (e.key === 'Backspace' && kbText) {
-          kbText = kbText.slice(0, -1);
-          paintQuery();
-          return true;
-        }
-        if (F.nav.isBackKey(e)) { closeKeyboard(); return true; }
-        if (e.keyCode === 13 && typing) { submitKeyboard(); return true; }
-        if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-          typing = true;
-          kbText += e.key;
-          paintQuery();
-          return true;
-        }
-        typing = false;
-        return false; // arrows / OK still drive the keyboard grid
+      if (kbOpen || pendingAddon) return false;
+      // Once the viewer moves on, late results must not steal the cursor.
+      if (e.keyCode >= 37 && e.keyCode <= 40 && shelvesEl.contains(document.activeElement)) {
+        wantInitialFocus = false;
       }
       var f = focusedEntry();
       if (!f) return false;

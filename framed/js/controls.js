@@ -2,7 +2,7 @@
  * framed — declarative TV controls. Each control is one focusable row:
  *   Up/Down move between rows (nav engine), Left/Right adjust the value, Enter confirms/acts.
  * spec: { id, name, type: 'range'|'choice'|'swatch'|'action', value, min, max, step, unit,
- *         options:[{value,label,color,disabled}], help, format(v), hidden,
+ *         options:[{value,label,color,disabled}], help, format(v), hidden, readOnly,
  *         note, gated, fault }
  * render(container, specs, onChange(id, value, spec)) -> { get, set, setHidden, el(id),
  *         setNote, setGated, setFault }
@@ -32,27 +32,25 @@ window.framed = window.framed || {};
 
     specs.forEach(function (spec) {
       var row = h('div', 'control control--' + spec.type);
-      row.setAttribute('data-focusable', '');
-      row.setAttribute('tabindex', '-1');
       row.setAttribute('data-control-id', spec.id);
-      row.setAttribute('role', spec.type === 'action' ? 'button' : spec.type === 'range' ? 'slider' : 'group');
-      row.setAttribute('aria-label', spec.name);
-      if (spec.type === 'range') {
-        row.setAttribute('aria-valuemin', spec.min);
-        row.setAttribute('aria-valuemax', spec.max);
+      // Single catalogs and seasons are labels. Only adjustable rows take focus.
+      if (!spec.readOnly) {
+        row.setAttribute('data-focusable', '');
+        row.setAttribute('tabindex', '-1');
+        row.setAttribute('role', spec.type === 'action' ? 'button' : 'slider');
+        row.setAttribute('aria-label', spec.name);
+        if (spec.type !== 'action') row.setAttribute('data-adjust', 'horizontal');
       }
-      if (spec.type !== 'action') row.setAttribute('data-adjust', 'horizontal');
       if (spec.hidden) row.hidden = true;
       if (spec.gated) row.setAttribute('data-gated', 'true');
       if (spec.fault) row.setAttribute('data-fault', 'true');
 
       var name = h('span', 'control__name', spec.name);
       var value = h('span', 'control__value');
-      var track = h('div', 'control__track');
-      row.appendChild(name); row.appendChild(value); row.appendChild(track);
+      row.appendChild(name); row.appendChild(value);
       if (spec.help) row.appendChild(h('div', 'control__help', spec.help));
 
-      var state = { spec: spec, row: row, value: spec.value, valueEl: value, trackEl: track, noteEl: null };
+      var state = { spec: spec, row: row, value: spec.value, valueEl: value, noteEl: null };
       if (spec.note != null) {
         row.classList.add('control--noted');
         state.noteEl = h('div', 'control__note');
@@ -62,49 +60,20 @@ window.framed = window.framed || {};
       rows[spec.id] = state;
 
       if (spec.type === 'range') {
+        row.setAttribute('aria-valuemin', spec.min);
+        row.setAttribute('aria-valuemax', spec.max);
+        var track = h('div', 'control__track');
         var bar = h('div', 'range');
         var fill = h('div', 'range__fill');
         var thumb = h('div', 'range__thumb');
         bar.appendChild(fill); bar.appendChild(thumb);
-        track.appendChild(bar);
+        track.appendChild(bar); row.appendChild(track);
         state.fill = fill; state.thumb = thumb;
-        bar.addEventListener('click', function (e) {
-          if (spec.gated || spec.fault) return; // let the row explain or retry
-          e.stopPropagation();
-          F.nav.focus(row, { noScroll: true });
-          var r = bar.getBoundingClientRect();
-          var t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-          commit(state, snap(spec, spec.min + t * (spec.max - spec.min)));
-        });
-      } else if (spec.type === 'choice' || spec.type === 'swatch') {
-        var wrap = h('div', spec.type === 'swatch' ? 'swatches' : 'choice');
-        spec.options.forEach(function (opt) {
-          var o = h('button', spec.type === 'swatch' ? 'swatch' : 'choice__opt');
-          o.setAttribute('tabindex', '-1');
-          o.setAttribute('data-value', String(opt.value));
-          if (spec.type === 'swatch') {
-            if (opt.color) o.style.background = opt.color; else o.classList.add('swatch--custom');
-            o.setAttribute('aria-label', opt.label);
-            o.title = opt.label;
-          } else {
-            o.textContent = opt.label;
-          }
-          if (opt.disabled) o.disabled = true;
-          o.addEventListener('click', function (e) {
-            if (spec.gated || spec.fault) {
-              F.nav.focus(row, { noScroll: true });
-              return;
-            }
-            e.stopPropagation();
-            F.nav.focus(row, { noScroll: true });
-            commit(state, opt.value);
-          });
-          wrap.appendChild(o);
-        });
-        track.appendChild(wrap);
-        state.optEls = wrap.children;
+      } else if (!spec.readOnly && (spec.type === 'choice' || spec.type === 'swatch')) {
+        row.setAttribute('aria-valuemin', 1);
+        row.setAttribute('aria-valuemax', spec.options.length);
       } else if (spec.type === 'action') {
-        value.textContent = spec.label || '→';
+        value.textContent = spec.label || (spec.gated ? '' : 'OK');
       }
 
       row.addEventListener('framed:adjust', function (e) {
@@ -115,7 +84,6 @@ window.framed = window.framed || {};
         if (spec.gated) { onChange(spec.id, state.value, spec, { rejected: true }); return; }
         if (spec.fault) { onChange(spec.id, true, spec, { retry: true }); return; }
         if (spec.type === 'action') onChange(spec.id, true, spec);
-        // Value changes are applied by arrows or an explicit pointer selection.
         // OK confirms the current value without advancing or wrapping it.
       });
 
@@ -136,14 +104,18 @@ window.framed = window.framed || {};
         var v = snap(spec, state.value + delta * step);
         return commit(state, v);
       } else if (spec.type === 'choice' || spec.type === 'swatch') {
-        var opts = spec.options, n = opts.length;
-        var idx = indexOf(opts, state.value);
-        if (!delta) return false;
-        for (var j = idx + delta; j >= 0 && j < n; j += delta) {
-          if (!opts[j].disabled) return commit(state, opts[j].value);
-        }
+        var next = adjacent(spec.options, indexOf(spec.options, state.value), delta);
+        if (next) return commit(state, next.value);
       }
       return false;
+    }
+
+    function adjacent(opts, index, delta) {
+      if (!delta) return null;
+      for (var i = index + delta; i >= 0 && i < opts.length; i += delta) {
+        if (!opts[i].disabled) return opts[i];
+      }
+      return null;
     }
 
     function indexOf(opts, v) {
@@ -156,12 +128,6 @@ window.framed = window.framed || {};
       state.value = v;
       paint(state);
       onChange(state.spec.id, v, state.spec);
-      // A long language or genre list can be taller than its scrollport.
-      var row = document.activeElement;
-      if (row && row.getAttribute('data-control-id') === state.spec.id) {
-        var selected = row.querySelector('[data-selected="true"]');
-        if (selected) selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      }
       return true;
     }
 
@@ -175,17 +141,19 @@ window.framed = window.framed || {};
         state.row.setAttribute('aria-valuenow', state.value);
         state.row.setAttribute('aria-valuetext', state.valueEl.textContent);
       } else if (spec.type === 'choice' || spec.type === 'swatch') {
-        var cur = spec.options[indexOf(spec.options, state.value)];
+        var index = indexOf(spec.options, state.value);
+        var cur = spec.options[index];
         state.valueEl.textContent = cur ? cur.label : '';
-        for (var i = 0; i < state.optEls.length; i++) {
-          var selected = String(spec.options[i].value === state.value);
-          state.optEls[i].setAttribute('data-selected', selected);
-          state.optEls[i].setAttribute('aria-pressed', selected);
-        }
+        if (spec.readOnly) return;
+        if (spec.type === 'swatch') state.valueEl.style.setProperty('--swatch', cur && cur.color || 'transparent');
+        state.row.setAttribute('aria-valuenow', index + 1);
+        state.row.setAttribute('aria-valuetext', state.valueEl.textContent);
+        state.row.classList.toggle('has-prev', !!adjacent(spec.options, index, -1));
+        state.row.classList.toggle('has-next', !!adjacent(spec.options, index, 1));
       }
     }
 
-    if (prevFocusId && rows[prevFocusId] && !rows[prevFocusId].row.hidden &&
+    if (prevFocusId && rows[prevFocusId] && !rows[prevFocusId].spec.readOnly && !rows[prevFocusId].row.hidden &&
         (!document.activeElement || document.activeElement === document.body || !container.contains(document.activeElement))) {
       F.nav.focus(rows[prevFocusId].row);
     }

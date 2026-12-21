@@ -6,8 +6,7 @@
  * direction; Enter clicks; Back (Tizen 10009 / Backspace / Escape) bubbles to the router.
  * Elements with data-adjust="horizontal" consume Left/Right as a value change
  * (a 'framed:adjust' CustomEvent with detail.delta = ±1) instead of moving focus —
- * staying on that row at either limit. At a grid's edge, Left continues to the row
- * above and Right to the row below.
+ * staying on that row at either limit. Horizontal navigation stays in the same row.
  */
 window.framed = window.framed || {};
 (function (F) {
@@ -163,6 +162,7 @@ window.framed = window.framed || {};
         if (primary < -Math.min(a.w, b.w) * 0.5) continue;      // not actually in that direction
         if (dir === 'left' ? b.cx > a.cx : b.cx < a.cx) continue;
         overlap = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+        if (overlap <= 0) continue;
         offset = Math.abs(a.cy - b.cy);
       } else {
         primary = dir === 'up' ? a.t - b.b : b.t - a.b;
@@ -182,10 +182,6 @@ window.framed = window.framed || {};
     var cur = current();
     if (!cur) { focus(recall(scope)) || focusFirst(); return true; }
     var next = pick(cur, dir);
-    // At a grid's edge, Left continues to the row above and Right to the row
-    // below, so lateral movement is never a dead end on the outermost column.
-    if (!next && dir === 'left') next = pick(cur, 'up');
-    if (!next && dir === 'right') next = pick(cur, 'down');
     if (next) { focus(next.el, { rect: next.rect }); return true; }
     return false; // edge — stay put (focus never lost)
   }
@@ -264,15 +260,10 @@ window.framed = window.framed || {};
     var tag = (e.target && e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea') return;
 
-    // A held OK must not activate the next screen or undo a toggle.
-    if (e.keyCode === KEY.ENTER && e.repeat) { e.preventDefault(); return; }
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      var list = focusables();
-      var index = list.indexOf(current());
-      if (list.length) focus(list[(index + (e.shiftKey ? -1 : 1) + list.length) % list.length]);
-      return;
-    }
+    // A held button should activate or dismiss just one layer.
+    if (e.repeat && (e.keyCode === KEY.ENTER || isBackKey(e))) { e.preventDefault(); return; }
+    // Resolve rapid direction + OK before the active screen interprets OK.
+    if (e.keyCode === KEY.ENTER && stepQueue.length) flushStepQueue();
     if (keyIntercept && keyIntercept(e) === true) { e.preventDefault(); return; }
 
     if (isBackKey(e)) {
@@ -283,9 +274,6 @@ window.framed = window.framed || {};
     }
     if (e.keyCode === KEY.ENTER) {
       e.preventDefault();
-      // Finish any queued directional steps before clicking so fast Down+OK
-      // always activates the intended item.
-      if (stepQueue.length) flushStepQueue();
       var cur = current();
       activate(cur || focusables()[0]);
       return;
@@ -318,24 +306,10 @@ window.framed = window.framed || {};
     }, 0);
   }
 
-  // Scrolling or rebuilding under a stationary pointer fires mouseover.
-  // Only actual movement should take focus away from the remote.
-  var pointerTimer;
-  function onPointerMove(e) {
-    var el = e.target instanceof Element ? e.target.closest('[data-focusable]') : null;
-    if (el && scope && scope.contains(el) && el !== document.activeElement && isVisible(el)) {
-      focus(el, { noScroll: true });
-    }
-    document.body.classList.add('has-pointer');
-    clearTimeout(pointerTimer);
-    pointerTimer = setTimeout(function () { document.body.classList.remove('has-pointer'); }, 3000);
-  }
-
   function init() {
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
-    document.addEventListener('mousemove', onPointerMove);
     // Tizen: register additional remote keys we care about (optional; arrows/Enter/Return are default).
     try {
       if (window.tizen && tizen.tvinputdevice) {

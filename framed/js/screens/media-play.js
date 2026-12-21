@@ -31,7 +31,6 @@ window.framed = window.framed || {};
   var playedEl = document.getElementById('mp-played');
   var spanEl = document.getElementById('mp-span');
   var previewEl = document.getElementById('mp-preview');
-  var toggleBtn = document.getElementById('mp-toggle');
   var band = root.querySelector('.player__band');
   var tipDeltaEl = document.getElementById('mp-tip-delta');
   var headEl = document.getElementById('mp-head');
@@ -46,7 +45,7 @@ window.framed = window.framed || {};
   function stripReturnTarget() {
     return lastStripAction.hidden || lastStripAction.disabled ? optionsBtn : lastStripAction;
   }
-  [toggleBtn, subsBtn, speedBtn, soundBtn, optionsBtn, nextBtn, exitBtn].forEach(function (button) {
+  [subsBtn, speedBtn, soundBtn, optionsBtn, nextBtn, exitBtn].forEach(function (button) {
     button.addEventListener('focus', function () { lastStripAction = button; });
   });
   var legendEl = document.getElementById('mp-legend');
@@ -117,9 +116,12 @@ window.framed = window.framed || {};
   /* ---------- chrome ---------- */
 
   function showChrome() {
-    clear(hideTimer); hideTimer = 0;
     if (chrome !== 'shown') { chrome = 'shown'; attr('chrome', 'shown'); liftCues(); }
     paintLine();
+    scheduleHide();
+  }
+  function scheduleHide() {
+    clear(hideTimer); hideTimer = 0;
     // linger only while actually playing: a paused or scrubbing band stays
     if (state === 'playing' && scrub === 'idle' && panel === 'closed' && upnext === 'none') {
       hideTimer = setTimeout(hideChrome, themeMs('--fr-chrome-linger', 5000));
@@ -140,7 +142,6 @@ window.framed = window.framed || {};
   function paintLine() {
     stateEl.textContent = chromeOn() ? (STATE_WORDS[state] || '') : '';
     nextBtn.hidden = !nextEp;
-    toggleBtn.querySelector('.act__name').textContent = eng.paused() ? 'Play' : 'Pause';
     var legend;
     if (scrub === 'active') legend = '<span class="legend__item"><span class="key">OK</span> Jump</span><span class="legend__item"><span class="key">Back</span> Cancel</span>';
     else if (!chromeOn()) legend = '<span class="legend__item"><span class="key">OK</span> Pause</span><span class="legend__item"><span class="key">◂ ▸</span> Skip</span>';
@@ -179,6 +180,7 @@ window.framed = window.framed || {};
 
   function scrubStep(dir, fast) {
     if (state === 'refused' || state === 'ended') return;
+    if (!chromeOn()) F.nav.focus(timeline);
     showChrome();
     if (scrub !== 'active') {
       scrub = 'active'; attr('scrub', 'active');
@@ -209,36 +211,12 @@ window.framed = window.framed || {};
     clear(settleTimer);
     if (scrub !== 'active') return false;
     scrub = 'idle'; attr('scrub', 'idle');
-    paintTimeline(); paintLine();
+    paintTimeline(); paintLine(); scheduleHide();
     return true;
   }
 
   timeline.addEventListener('framed:adjust', function (e) { scrubStep(e.detail.delta, e.detail.fast); });
-  timeline.addEventListener('click', function (e) {
-    // OK still toggles play. A direct click seeks to the indicated time.
-    if (!e.detail) { toggle(); return; }
-    var bounds = timeline.getBoundingClientRect();
-    if (!bounds.width) return;
-    cancelScrub();
-    seekTo(dur() * Math.max(0, Math.min(1, (e.clientX - bounds.left) / bounds.width)));
-    paintTimeline();
-    showChrome();
-  });
-  toggleBtn.addEventListener('click', toggle);
-  root.addEventListener('mousemove', function () {
-    if (panel === 'closed' && (state === 'playing' || state === 'paused')) {
-      if (!chromeOn()) showChrome();
-      else if (hideTimer) {
-        clear(hideTimer);
-        hideTimer = setTimeout(hideChrome, themeMs('--fr-chrome-linger', 5000));
-      }
-    }
-  });
-  root.addEventListener('click', function (e) {
-    if (e.target.closest('button, .panel, .player__veil, .player__band')) return;
-    if (closePanel()) return;
-    if (state === 'playing' || state === 'paused') { showChrome(); toggle(); }
-  });
+  timeline.addEventListener('click', toggle);
   timeline.addEventListener('focus', paintLine);
   timeline.addEventListener('blur', paintLine);
 
@@ -922,10 +900,11 @@ window.framed = window.framed || {};
       if (name === 'MediaRewind' || e.keyCode === 412) { scrubStep(-1, false); return true; }
       if (name === 'MediaFastForward' || e.keyCode === 417) { scrubStep(1, false); return true; }
       if (panel === 'open') return false;
-      if (F.nav.isBackKey(e)) return false; // router.back() handles the matrix
+      if (F.nav.isBackKey(e)) return false;
+      if (chromeOn() && e.keyCode >= 37 && e.keyCode <= 40) scheduleHide();
       if (e.keyCode === 13) { // OK — before nav turns it into a click
         if (scrub === 'active') { commitScrub(); return true; }
-        if (!chromeOn()) { showChrome(); if (state === 'playing') { eng.pause(); } return true; }
+        if (!chromeOn()) { F.nav.focus(timeline); showChrome(); toggle(); return true; }
         return false; // chrome: nav clicks the focused act
       }
       if (e.keyCode === 37 || e.keyCode === 39) { // ◂ ▸
@@ -934,7 +913,11 @@ window.framed = window.framed || {};
         return false; // strip moves between acts
       }
       if (e.keyCode === 38 || e.keyCode === 40) { // ▴ ▾: reveal chrome, stay in nav flow
-        if (!chromeOn()) { showChrome(); return true; }
+        if (!chromeOn()) {
+          F.nav.focus(e.keyCode === 40 ? stripReturnTarget() : timeline);
+          showChrome();
+          return true;
+        }
         if (e.keyCode === 40 && document.activeElement === timeline) {
           F.nav.focus(stripReturnTarget());
           return true;

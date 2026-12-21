@@ -85,12 +85,9 @@ html[data-theme="mhach"] {
   --fr-space-9: 14.4rem;
   --fr-gutter: 14.4rem;                /* screen side margin */
   --fr-panel-width: 72rem;
-  --fr-target: max(44px, 6.4rem);
-  --fr-option-width: 8rem;
   --fr-keyboard-width: 124rem;
   --fr-option-ground: #303D40;
   --fr-selected-ground: #3F334B;
-  --fr-press-opacity: 0.75;
   --fr-home-art-width: 108rem;         /* launcher miniature of the Art screen (16:9) */
   /* The black that disappears into the TV's own bezel (sRGB level 5, found with the bezel test card;
    * tools/slim_frames.py BEZEL_BLACK renders the frames' flat face at the same level) */

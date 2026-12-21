@@ -17,51 +17,79 @@ const { chromium } = require('playwright');
       window.source = {name:'Torrent addon', file:'Short preview', playable:true, raw:{name:'Full release', title:'Very long filename\nSize: 12 GB\nLanguages: English, French', description:'Complete additional description'}};
       window.framed = {
         router:{register(n, s) { (window.screens ||= {})[n] = s; }, go(n) {window.destination=n;}},
-        nav:{setScope(){}, focus(el){el.focus();}, isBackKey(){return false;}},
-        controls:{render(el, rows, change){window.changeSeason=change;}}, toast(){},
+        toast(){},
         media:{item(){return current;}, prefs(){return {};}, progressFor(){return null;}, isSaved(){return false;},
           isWatched(t,id){return !!watched[id];}, toggleWatched(c,it,id){return watched[id]=!watched[id];},
           meta(c,id,cb){cb({videos:episodes});}, addonCount(){return 1;},
           streams(t,id,cb){requests.push(id); cb([source]);},
           start(s,ctx){window.started={s,ctx};},
           open(cat,item,episodeId){window.current={cat,item,episodeId};},
-          playing(){return {...source,url:'test.mp4'};},
+          playing(){return {...source,url:window.demo};},
           playingContext(){return {cat:current.cat,item:current.item,episodeId:'s1e2',episodes};},
           resumeFor(){return 0;}, recordProgress(){}, subtitles(t,id,cb){cb([]);}
         }
       };
     });
+    await page.addStyleTag({path:path.join(base,'css/theme.css')});
+    await page.addStyleTag({path:path.join(base,'css/app.css')});
+    await page.addScriptTag({path:path.join(base,'js/nav.js')});
+    await page.addScriptTag({path:path.join(base,'js/controls.js')});
+    await page.evaluate(()=>framed.nav.init());
+    const remote = async sequence => {
+      for (const key of sequence) {
+        await page.keyboard.press(({D:'ArrowDown',U:'ArrowUp',L:'ArrowLeft',R:'ArrowRight',O:'Enter'})[key]);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
+      }
+    };
     await page.addScriptTag({path:path.join(base,'js/screens/media-item.js')});
     await page.evaluate(() => {screens['media-item'].el.hidden=false; screens['media-item'].enter();});
     assert.equal(await page.locator('#md-watched').isHidden(),true);
     assert.equal(await page.evaluate(() => requests.at(-1)),'s1e2');
-    await page.locator('.ep-watch').nth(1).click();
+    await remote('UUD');
+    assert.equal(await page.locator('.ep:focus .ep__title').textContent(), 'Second');
+    await remote('RO');
+    assert.ok(await page.locator('.ep-watch').nth(1).evaluate(el=>el===document.activeElement));
     assert.deepEqual(await page.evaluate(() => watched),{s1e2:true});
     assert.equal(await page.locator('.ep[data-watched="true"] .ep__title').textContent(),'Second');
     assert.equal(await page.locator('.src').count(),1,'marking watched must retain sources');
-    await page.locator('.ep-watch').nth(1).click();
+    await remote('O');
     assert.equal(await page.evaluate(() => watched.s1e2),false);
-    await page.getByText('Show full description',{exact:true}).click();
+    await remote('LDRO');
     assert.match(await page.locator('.src-description').textContent(),/Languages: English, French\nComplete additional description/);
     assert.equal(await page.evaluate(() => window.started),undefined,'expanding must not start playback');
-    await page.getByText('Hide full description',{exact:true}).click();
+    await remote('O');
     assert.equal(await page.locator('.src-description').isHidden(),true);
-    await page.evaluate(() => changeSeason('season',2));
-    await page.locator('.ep-watch').click();
+    await remote('LUUURDRO');
     assert.equal(await page.evaluate(() => watched.s2e1),true);
-    await page.locator('.ep').click();
+    await remote('LO');
     assert.equal(await page.evaluate(() => requests.at(-1)),'s2e1');
-    await page.locator('.src').click();
+    await remote('O');
     assert.equal(await page.evaluate(() => started.ctx.episodeId),'s2e1');
     assert.equal(await page.evaluate(() => started.ctx.streams.length),1);
+    await page.evaluate(() => screens['media-item'].enter());
+    assert.ok(await page.locator('.src:focus').count(), 'returning restores the chosen episode source');
     // The real player must hand off to the detail picker without selecting a source.
     await page.addScriptTag({path:path.join(base,'js/engine.js')});
     await page.addScriptTag({path:path.join(base,'js/screens/media-play.js')});
-    await page.evaluate(() => {screens['media-play'].el.hidden=false; screens['media-play'].enter();});
-    await page.locator('#mp-next').click();
+    await page.evaluate(url => {
+      window.demo = url;
+      screens['media-item'].el.hidden = true;
+      screens['media-play'].el.hidden = false;
+      screens['media-play'].enter();
+      framed.nav.setKeyIntercept(screens['media-play'].onKey);
+    }, 'data:video/mp4;base64,' + fs.readFileSync(path.join(base, 'assets/media/demo.mp4')).toString('base64'));
+    await page.waitForSelector('#mp[data-state=playing]', {timeout:5000});
+    await remote('DR');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'mp-next');
+    await remote('O');
     assert.equal(await page.evaluate(() => current.episodeId),'s2e1');
     assert.equal(await page.evaluate(() => destination),'media-item');
-    await page.evaluate(() => {screens['media-play'].leave(); screens['media-item'].enter();});
+    await page.evaluate(() => {
+      screens['media-play'].leave();
+      screens['media-play'].el.hidden = true;
+      screens['media-item'].el.hidden = false;
+      screens['media-item'].enter();
+    });
     assert.equal(await page.locator('.ep[data-open="true"] .ep__title').textContent(),'Return');
     console.log('Episode controls: per-episode watched state, retained sources, expanded descriptions, season selection and next-episode picker passed.');
   } finally {await browser.close();}

@@ -40,6 +40,9 @@ const root = path.resolve(__dirname, '../framed');
         toast: message => window.notices.push(message)
       };
       document.getElementById('screen-media-play').hidden = false;
+      // This fixture has no app CSS. Give its controls a known footprint.
+      document.getElementById('mp').style.height = '720px';
+      document.querySelector('.player__band').style.height = '144px';
     });
     await page.addScriptTag({ path: path.join(root, 'js/engine.js') });
     await page.evaluate(() => {
@@ -64,7 +67,11 @@ const root = path.resolve(__dirname, '../framed');
     await adjust('position', 1);
     assert.equal(await page.evaluate(() => savedPrefs.subPosition), 7);
     assert.equal(await page.locator('#mp-subtitles').evaluate(el => el.style.bottom), '22%', 'controls keep captions above the band');
-    await adjust('position', 23);
+    await page.locator('.player__band').evaluate(el => el.style.height = '240px');
+    await adjust('position', 1);
+    assert.equal(await page.locator('#mp-subtitles').evaluate(el => el.style.bottom), '35%', 'wrapped controls lift captions');
+    await page.locator('.player__band').evaluate(el => el.style.height = '144px');
+    await adjust('position', 22);
     assert.equal(await page.evaluate(() => savedPrefs.subPosition), 30);
     assert.equal(await page.locator('#mp-subtitles').evaluate(el => el.style.bottom), '30%');
     assert.deepEqual(await page.evaluate(() => {

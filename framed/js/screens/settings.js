@@ -1,5 +1,5 @@
 /*
- * framed — Settings screen: framed-level settings only (home art, theme, about).
+ * framed — Settings screen: framed-level settings only (home art, app brightness, about).
  * Art-level settings (brightness, adaptive, slideshow, start-in,
  * frame/matte/fit, pixel shift) live in the Art screen's controls panel, where
  * each change previews on the art itself — see screens/art.js buildControls.
@@ -13,8 +13,10 @@ window.framed = window.framed || {};
   var s = F.store.merge('settings', {}, DEFAULTS);
 
   var preview = document.getElementById('settings-preview');
-  var artSettings = document.getElementById('settings-art');
-  artSettings.addEventListener('click', function () { F.art.openSettings(); });
+  var homeControls;
+  F.settingsBrightness = function (level) {
+    if (homeControls) homeControls.set('appBrightness', level);
+  };
   function previewArt() { if (!el.hidden) F.homePreview(preview); }
   window.addEventListener('resize', previewArt);
 
@@ -39,26 +41,23 @@ window.framed = window.framed || {};
     }
 
     // home miniature: drawn inside the TV's own bezel, or the art alone (read by launcher.js).
-    F.controls.render(document.getElementById('settings-home'), [
+    homeControls = F.controls.render(document.getElementById('settings-home'), [
       { id: 'homeTv', name: 'Home art', type: 'choice', value: s.homeTv, options: [
-        { value: 'on', label: 'TV frame' }, { value: 'off', label: 'Art only' }] }
+        { value: 'on', label: 'TV frame' }, { value: 'off', label: 'Art only' }] },
+      { id: 'appBrightness', name: 'App brightness', type: 'range', value: F.brightness.level(),
+        min: 5, max: 100, step: 5, unit: '%', note: 'Art has its own brightness setting.' }
     ], function (id, v) {
-      var patch = {}; patch[id] = v;
-      s = F.store.merge('settings', patch, DEFAULTS);
+      if (id === 'appBrightness') { F.brightness.set(v); return; }
+      s = F.store.merge('settings', { homeTv: v }, DEFAULTS);
       previewArt();
     });
-
-    F.controls.render(document.getElementById('settings-theme'), [
-      // each value maps to an html[data-theme="…"] block in css/theme.css
-      { id: 'theme', name: 'Theme', type: 'choice', value: s.theme, note: 'Amdapor and Nym are coming soon.', options: [
-        { value: 'mhach', label: 'Mhach' },
-        { value: 'amdapor', label: 'Amdapor', disabled: true },
-        { value: 'nym', label: 'Nym', disabled: true }] }
-    ], function (id, v) {
-      s = F.store.merge('settings', { theme: v }, DEFAULTS);
-      document.documentElement.setAttribute('data-theme', v);
-    });
   }
+
+  // Keep this row mounted so Back from Art restores the shortcut.
+  F.controls.render(document.getElementById('settings-links'), [
+    { id: 'artSettings', name: 'Art settings', type: 'action', label: '›',
+      note: 'Adjust brightness, frames and slideshow timing.' }
+  ], function () { F.art.openSettings(); });
 
   // push persisted values into the bridge at boot so the TV matches what the user last chose
   window.__tvBridge.setBrightness(s.brightness);

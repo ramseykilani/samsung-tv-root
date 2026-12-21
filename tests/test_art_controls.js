@@ -24,7 +24,11 @@ const root = path.resolve(__dirname, '../framed');
     const errors=[];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/#/art`);
-    await page.keyboard.press('s');
+    await page.keyboard.press('Enter');
+    const arrow = async key => {
+      await page.keyboard.press(key);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    };
     const row = id => page.locator(`#art-panel [data-control-id="${id}"]`);
     await row('style').waitFor({state:'visible'});
     assert.equal(await row('artFloor').count(), 0);
@@ -38,26 +42,27 @@ const root = path.resolve(__dirname, '../framed');
       assert.equal(await control.textContent(), before);
     }
     await row('adaptiveBrightness').focus();
-    await page.keyboard.press('ArrowLeft');
+    await arrow('ArrowLeft');
     assert.equal(await row('brightness').isVisible(), true);
     await row('brightness').focus();
-    await page.keyboard.press('ArrowLeft');
+    await arrow('ArrowLeft');
     const manual = await page.evaluate(() => framed.store.get('settings', {}).brightness);
     await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(() => framed.store.get('settings', {}).brightness), manual);
     await row('adaptiveBrightness').focus();
-    await page.keyboard.press('ArrowRight');
+    await arrow('ArrowRight');
     assert.equal(await row('brightness').isVisible(), false);
     assert.equal(await row('artFloor').count(), 0);
-    // Explicit pointer choice and action buttons continue to work.
-    await row('style').locator('[data-value="none"]').click();
+    // Rebuilding the colour row must leave focus on Style.
+    await row('style').focus();
+    for (let i = 0; i < 3; i++) await arrow('ArrowLeft');
+    assert.ok(await row('style').evaluate(el => el === document.activeElement));
     assert.equal(await page.evaluate(() => framed.store.get('art', {}).style), 'none');
-    await page.mouse.move(0, 0);
     await row('reset').focus();
     await page.keyboard.press('Enter');
     assert.notEqual(await page.evaluate(() => framed.store.get('art', {}).style), 'none');
     assert.deepEqual(errors, []);
-    console.log('Art controls: OK preserves values, arrows adjust, manual visibility, pointer choice and Reset passed.');
+    console.log('Art controls: OK preserves values, arrows adjust, manual visibility, style focus and Reset passed.');
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));

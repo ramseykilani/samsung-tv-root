@@ -43,7 +43,9 @@ const { chromium } = require('playwright');
       await page.keyboard.press('ArrowLeft');
       assert.equal(await page.evaluate(id => controls.get(id), id), initial);
     }
-    await page.locator('[data-control-id="sound"] [data-value="fr"]').click();
+    await page.locator('[data-control-id="sound"]').focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('[data-control-id="sound"]').getAttribute('aria-valuetext'), 'French');
     assert.equal(await page.evaluate(() => controls.get('sound')), 'fr');
     for (const id of ['action', 'retry', 'gated']) {
       await page.locator('[data-control-id="' + id + '"]').focus();
@@ -54,6 +56,6 @@ const { chromium } = require('playwright');
       { id: 'retry', value: true, meta: { retry: true } },
       { id: 'gated', value: undefined, meta: { rejected: true } }
     ]);
-    console.log('Shared controls: OK confirms choices, swatches and ranges; arrows, pointer selection, actions, retry and gating passed.');
+    console.log('Shared controls: OK confirms choices, swatches and ranges; arrows, announced values, actions, retry and gating passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

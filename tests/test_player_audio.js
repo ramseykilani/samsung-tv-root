@@ -51,20 +51,21 @@ const root = path.resolve(__dirname, '../framed');
     await page.addScriptTag({ path: path.join(root, 'js/controls.js') });
     await page.addScriptTag({ path: path.join(root, 'js/screens/media-play.js') });
     await page.click('#mp-sound');
-    const french = '#mp-ctl-play [data-control-id="sound"] [data-value="1"]';
-    const selected = () => page.locator('#mp-ctl-play [data-control-id="sound"] [data-selected="true"]').textContent();
-    await page.click(french);
+    const sound = page.locator('#mp-ctl-play [data-control-id="sound"]');
+    const selected = () => sound.getAttribute('aria-valuetext');
+    const right = () => sound.evaluate(el => el.dispatchEvent(new CustomEvent('framed:adjust', { detail: { delta: 1 } })));
+    await right();
     assert.equal(await page.evaluate(() => framed.media.prefs().audioLang), '', 'failed selection must not persist');
     assert.equal(await selected(), 'English', 'failed switch must restore the actual selection');
     assert.equal(await page.locator('#mp-sound .act__value').textContent(), 'English');
     assert.equal(await page.evaluate(() => notices.length), 1, 'failure must be visible');
     await page.evaluate(() => { failSwitch = false; });
-    await page.click(french);
+    await right();
     assert.deepEqual(await page.evaluate(() => attempts), [5, 5], 'same option must retry using the native track index');
     assert.equal(await selected(), 'French');
     assert.equal(await page.evaluate(() => framed.media.prefs().audioLang), 'french');
     assert.equal(await page.locator('#mp-sound .act__value').textContent(), 'French');
-    await page.click(french);
+    await right();
     assert.equal(await page.evaluate(() => attempts.length), 2, 'successful selection remains a no-op');
     // Remote adjustment must also restore selection on failure and allow retry.
     await page.evaluate(() => { failSwitch = true; });
@@ -124,7 +125,7 @@ const root = path.resolve(__dirname, '../framed');
       return { invalid, before, valid, after: video.audioTracks.map(t => t.enabled) };
     }), { invalid: false, before: [true, false], valid: true, after: [false, true] });
     assert.deepEqual(errors, []);
-    console.log('Player audio: failed click, same-option retry, remote retry, native indices, DTS fallback and HTML5 selection passed.');
+    console.log('Player audio: failed adjustment, same-option retry, reverse adjustment, native indices, DTS fallback and HTML5 selection passed.');
   } finally {
     await browser.close();
   }

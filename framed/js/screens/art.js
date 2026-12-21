@@ -411,13 +411,6 @@ window.framed = window.framed || {};
   });
 
   corner.addEventListener('click', openPanel);
-  el.addEventListener('focusin', function () {
-    if (!panelOpen && !el.hidden) showChrome();
-  });
-  stage.addEventListener('click', function () {
-    if (panelOpen) closePanel(); else showChrome();
-  });
-  el.addEventListener('mousemove', function () { if (!panelOpen) showChrome(); });
   window.addEventListener('resize', layout);
 
   F.router.register('art', {
@@ -448,8 +441,8 @@ window.framed = window.framed || {};
       F.slideshow.pause(); closePanel(); clearTimeout(chromeTimer); clearInterval(driftTimer); clearInterval(libraryTimer);
     },
     back: function () {
-      if (panelOpen) { closePanel(); return true; }
       if (fromSettings) { F.router.go('settings'); return true; }
+      if (panelOpen) { closePanel(); return true; }
       return false;
     },
     onKey: function (e) {
