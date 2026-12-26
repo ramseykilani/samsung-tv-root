@@ -197,19 +197,22 @@ class ControlApiServer:
         writer: asyncio.StreamWriter,
     ) -> None:
         try:
-            request = await self._read_request(reader)
-            if request.get("action") == "events.subscribe":
-                await self._stream_events(request, writer)
-                return
-            response = await self.handler(request)
-            if "ok" not in response:
-                response = {"ok": True, **response}
-        except Exception as error:
-            response = {"ok": False, "error": f"{type(error).__name__}: {error}"}
-        await self._write(writer, response)
-        writer.close()
-        with contextlib.suppress(ConnectionError, OSError):
-            await writer.wait_closed()
+            try:
+                request = await self._read_request(reader)
+                if request.get("action") == "events.subscribe":
+                    await self._stream_events(request, writer)
+                    return
+                response = await self.handler(request)
+                if "ok" not in response:
+                    response = {"ok": True, **response}
+            except Exception as error:
+                response = {"ok": False, "error": f"{type(error).__name__}: {error}"}
+            with contextlib.suppress(ConnectionError, OSError):
+                await self._write(writer, response)
+        finally:
+            writer.close()
+            with contextlib.suppress(ConnectionError, OSError):
+                await writer.wait_closed()
 
     async def _read_request(self, reader: asyncio.StreamReader) -> dict[str, Any]:
         line = await reader.readline()

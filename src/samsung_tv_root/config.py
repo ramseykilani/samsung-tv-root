@@ -85,10 +85,22 @@ class TelevisionConfiguration:
 
 
 @dataclass(frozen=True)
+class BridgeConfiguration:
+    enabled: bool = False
+    host: str = "0.0.0.0"
+    port: int = 8765
+    art_dir: str | None = None
+    television: str | None = None
+    timeout: float = 20.0
+    sensor_token_file: str | None = None
+
+
+@dataclass(frozen=True)
 class ApplicationConfiguration:
     televisions: tuple[TelevisionConfiguration, ...]
     retry: RetryConfiguration
     sdb: str | None
+    bridge: BridgeConfiguration = BridgeConfiguration()
 
     def television(self, name: str) -> TelevisionConfiguration:
         for television in self.televisions:
@@ -121,7 +133,11 @@ def load_configuration(path: Path) -> ApplicationConfiguration:
 
 def parse_configuration(value: object) -> ApplicationConfiguration:
     root = _table(value, "configuration")
-    _reject_unknown(root, {"version", "sdb", "televisions", "retry"}, "configuration")
+    _reject_unknown(
+        root,
+        {"version", "sdb", "televisions", "retry", "bridge"},
+        "configuration",
+    )
     version = root.get("version")
     if version != CONFIGURATION_VERSION:
         raise ConfigurationError(
@@ -145,6 +161,7 @@ def parse_configuration(value: object) -> ApplicationConfiguration:
         televisions=televisions,
         retry=RetryConfiguration(delays=delays),
         sdb=_optional_string(root.get("sdb"), "sdb"),
+        bridge=_parse_bridge(root.get("bridge"), televisions),
     )
 
 
@@ -413,6 +430,67 @@ def _boolean(value: object, name: str) -> bool:
     if not isinstance(value, bool):
         raise ConfigurationError(f"{name} must be boolean")
     return value
+
+
+def _parse_bridge(
+    value: object,
+    televisions: tuple[TelevisionConfiguration, ...],
+) -> BridgeConfiguration:
+    table = _optional_table(value, "bridge")
+    if not table:
+        return BridgeConfiguration()
+    _reject_unknown(
+        table,
+        {
+            "enabled",
+            "host",
+            "port",
+            "art_dir",
+            "television",
+            "timeout",
+            "sensor_token_file",
+        },
+        "bridge",
+    )
+    enabled = _boolean(table.get("enabled", False), "bridge.enabled")
+    host = _string(table.get("host", "0.0.0.0"), "bridge.host")
+    if any(character.isspace() for character in host):
+        raise ConfigurationError("bridge.host contains whitespace")
+    raw_port = table.get("port", 8765)
+    if isinstance(raw_port, bool) or not isinstance(raw_port, int) or not 1 <= raw_port <= 65535:
+        raise ConfigurationError("bridge.port must be between 1 and 65535")
+    art_dir = _optional_string(table.get("art_dir"), "bridge.art_dir")
+    television = _optional_string(table.get("television"), "bridge.television")
+    timeout = _positive_number(table.get("timeout", 20.0), "bridge.timeout")
+    if timeout > 300.0:
+        raise ConfigurationError("bridge.timeout must be at most 300 seconds")
+    sensor_token_file = _optional_string(
+        table.get("sensor_token_file"),
+        "bridge.sensor_token_file",
+    )
+    by_name = {item.name: item for item in televisions}
+    if television is not None and television not in by_name:
+        raise ConfigurationError(f"bridge.television references unknown television: {television}")
+    if enabled and art_dir is None:
+        raise ConfigurationError("bridge.enabled requires bridge.art_dir")
+    if sensor_token_file is not None:
+        if television is None:
+            raise ConfigurationError(
+                "bridge.sensor_token_file requires bridge.television"
+            )
+        if by_name[television].model != "ls03d":
+            raise ConfigurationError(
+                "bridge.sensor_token_file is validated only on ls03d televisions"
+            )
+    return BridgeConfiguration(
+        enabled=enabled,
+        host=host,
+        port=raw_port,
+        art_dir=art_dir,
+        television=television,
+        timeout=timeout,
+        sensor_token_file=sensor_token_file,
+    )
 
 
 def _positive_number(value: object, name: str) -> float:

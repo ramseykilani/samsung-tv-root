@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 import asyncio
+import errno
+import ipaddress
+import logging
 import socket
 from dataclasses import dataclass
 from urllib.parse import urlparse
+
+from .sdb import route_callback_host
 
 
 SSDP_MULTICAST_ADDRESS = "239.255.255.250"
 SSDP_PORT = 1900
 MAXIMUM_DATAGRAM_BYTES = 65535
+_LOGGER = logging.getLogger("samsung_tv_root.discovery")
 
 
 class DiscoveryError(RuntimeError):
@@ -109,6 +115,28 @@ def search_targets(
     return tuple(sorted(targets))
 
 
+def _ipv4_hosts(hosts: frozenset[str]) -> tuple[str, ...]:
+    valid: list[str] = []
+    for host in sorted(hosts):
+        try:
+            valid.append(str(ipaddress.IPv4Address(host)))
+        except ValueError:
+            continue
+    return tuple(valid)
+
+
+def multicast_interfaces(hosts: frozenset[str]) -> tuple[str, ...]:
+    interfaces: set[str] = set()
+    for host in _ipv4_hosts(hosts):
+        try:
+            local_address = route_callback_host(host)
+            ipaddress.IPv4Address(local_address)
+        except (OSError, ValueError):
+            continue
+        interfaces.add(local_address)
+    return tuple(sorted(interfaces))
+
+
 class _Receiver(asyncio.DatagramProtocol):
     def __init__(self, discovery: "SsdpPresenceDiscovery") -> None:
         self.discovery = discovery
@@ -137,6 +165,10 @@ class SsdpPresenceDiscovery:
             raise ValueError("SSDP discovery requires a host or device id")
         self._messages: asyncio.Queue[PresenceEvent | BaseException] = asyncio.Queue()
         self._transports: list[asyncio.DatagramTransport] = []
+        self._notification_socket: socket.socket | None = None
+        self._search_socket: socket.socket | None = None
+        self._search_transport: asyncio.DatagramTransport | None = None
+        self._joined_interfaces: set[str] = set()
         self._closing_transport_count = 0
         self._closed = asyncio.Event()
 
@@ -154,14 +186,6 @@ class SsdpPresenceDiscovery:
         try:
             notification_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             notification_socket.bind(("", SSDP_PORT))
-            membership = socket.inet_aton(SSDP_MULTICAST_ADDRESS) + socket.inet_aton(
-                "0.0.0.0"
-            )
-            notification_socket.setsockopt(
-                socket.IPPROTO_IP,
-                socket.IP_ADD_MEMBERSHIP,
-                membership,
-            )
             notification_socket.setblocking(False)
             search_socket.bind(("", 0))
             search_socket.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
@@ -177,16 +201,84 @@ class SsdpPresenceDiscovery:
                 sock=search_socket,
             )
             self._transports.append(search_transport)
+            self._notification_socket = notification_socket
+            self._search_socket = search_socket
+            self._search_transport = search_transport
         except BaseException:
             notification_socket.close()
             search_socket.close()
             await self.close()
             raise
-        for target in search_targets(self.hosts, self.device_ids):
-            search_transport.sendto(
-                build_search(target),
-                (SSDP_MULTICAST_ADDRESS, SSDP_PORT),
+        self.send_search()
+
+    def _join_multicast_interfaces(self) -> tuple[str, ...]:
+        interfaces = multicast_interfaces(self.hosts)
+        candidates = interfaces or ("0.0.0.0",)
+        notification_socket = self._notification_socket
+        if notification_socket is None:
+            return interfaces
+        for interface in candidates:
+            if interface in self._joined_interfaces:
+                continue
+            membership = socket.inet_aton(SSDP_MULTICAST_ADDRESS) + socket.inet_aton(
+                interface
             )
+            try:
+                notification_socket.setsockopt(
+                    socket.IPPROTO_IP,
+                    socket.IP_ADD_MEMBERSHIP,
+                    membership,
+                )
+            except OSError as error:
+                if error.errno == errno.EADDRINUSE:
+                    self._joined_interfaces.add(interface)
+                else:
+                    _LOGGER.debug(
+                        "deferred SSDP multicast join on %s: %s",
+                        interface,
+                        error,
+                    )
+            else:
+                self._joined_interfaces.add(interface)
+        return interfaces
+
+    def send_search(self) -> int:
+        transport = self._search_transport
+        search_socket = self._search_socket
+        if transport is None or search_socket is None or transport.is_closing():
+            return 0
+        interfaces = self._join_multicast_interfaces()
+        multicast_targets = interfaces or ("0.0.0.0",)
+        unicast_hosts = _ipv4_hosts(self.hosts)
+        sent = 0
+        for target in search_targets(self.hosts, self.device_ids):
+            datagram = build_search(target)
+            for interface in multicast_targets:
+                try:
+                    search_socket.setsockopt(
+                        socket.IPPROTO_IP,
+                        socket.IP_MULTICAST_IF,
+                        socket.inet_aton(interface),
+                    )
+                    transport.sendto(datagram, (SSDP_MULTICAST_ADDRESS, SSDP_PORT))
+                    sent += 1
+                except OSError as error:
+                    _LOGGER.debug(
+                        "SSDP multicast search failed on %s: %s",
+                        interface,
+                        error,
+                    )
+            for host in unicast_hosts:
+                try:
+                    transport.sendto(datagram, (host, SSDP_PORT))
+                    sent += 1
+                except OSError as error:
+                    _LOGGER.debug(
+                        "SSDP unicast search failed to %s: %s",
+                        host,
+                        error,
+                    )
+        return sent
 
     async def receive(self) -> PresenceEvent:
         message = await self._messages.get()
@@ -197,6 +289,10 @@ class SsdpPresenceDiscovery:
     async def close(self) -> None:
         transports = tuple(self._transports)
         self._transports.clear()
+        self._notification_socket = None
+        self._search_socket = None
+        self._search_transport = None
+        self._joined_interfaces.clear()
         if not transports:
             return
         self._closed.clear()
@@ -222,7 +318,9 @@ class SsdpPresenceDiscovery:
         )
 
     def error_received(self, error: Exception) -> None:
-        self._messages.put_nowait(error)
+        # Ignore transient UDP ICMP errors (e.g. port unreachable while a TV is
+        # off or the network is still coming up after a host restart).
+        _LOGGER.debug("SSDP datagram error ignored: %s", error)
 
     def connection_lost(self, error: Exception | None) -> None:
         if error is not None:

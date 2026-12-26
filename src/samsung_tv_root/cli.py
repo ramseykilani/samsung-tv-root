@@ -130,24 +130,31 @@ def command_configuration(arguments: argparse.Namespace) -> int:
         emit({"configuration": str(path), "created": True}, arguments.output)
         return 0
     configuration = load_configuration(path)
-    emit(
-        {
-            "configuration": str(path),
-            "sdb": configuration.sdb or "auto-discovery",
-            "televisions": [
-                {
-                    "name": television.name,
-                    "model": television.model,
-                    "host": television.host,
-                    "root_on_presence": television.root_on_presence,
-                    "remote_enabled": television.remote.enabled,
-                    "remote_rules": len(television.remote.rules),
-                }
-                for television in configuration.televisions
-            ],
-        },
-        arguments.output,
-    )
+    summary: dict[str, object] = {
+        "configuration": str(path),
+        "sdb": configuration.sdb or "auto-discovery",
+        "televisions": [
+            {
+                "name": television.name,
+                "model": television.model,
+                "host": television.host,
+                "root_on_presence": television.root_on_presence,
+                "remote_enabled": television.remote.enabled,
+                "remote_rules": len(television.remote.rules),
+            }
+            for television in configuration.televisions
+        ],
+    }
+    if configuration.bridge.enabled:
+        summary["bridge"] = {
+            "enabled": True,
+            "host": configuration.bridge.host,
+            "port": configuration.bridge.port,
+            "art_dir": configuration.bridge.art_dir,
+            "television": configuration.bridge.television,
+            "sensor_enabled": configuration.bridge.sensor_token_file is not None,
+        }
+    emit(summary, arguments.output)
     return 0
 
 
@@ -232,6 +239,7 @@ def command_daemon(arguments: argparse.Namespace) -> int:
         SamsungTvRootDaemon(
             configuration,
             arguments.control_file.expanduser().resolve(),
+            config_directory=path.parent,
         ).run()
     )
     return 0

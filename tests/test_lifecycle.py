@@ -184,3 +184,112 @@ def test_repeated_alive_event_does_not_bypass_retry_delay() -> None:
         await lifecycle.close()
 
     asyncio.run(exercise())
+
+
+def test_archive_root_backend_classifies_transient_vs_structural_errors() -> None:
+    from samsung_tv_root.archive_root import ArchiveRootError, ArchiveRootTransientError
+    from samsung_tv_root.lifecycle import ArchiveRootBackend
+    from samsung_tv_root.root_agent import RootAgentUnavailableError
+    from samsung_tv_root.sdb import SdbError
+
+    backend = ArchiveRootBackend(
+        TelevisionConfiguration(
+            name="frame",
+            model="ls03d",
+            host="192.0.2.5",
+            device_id=None,
+            root_on_presence=True,
+            disable_native_execution_policy=False,
+            remote=RemoteConfiguration(),
+        )
+    )
+    for transient in (
+        ArchiveRootTransientError("timeout"),
+        SdbError("device offline"),
+        RootAgentUnavailableError("no callback"),
+        TimeoutError("timed out"),
+        ConnectionError("reset"),
+        OSError("network unreachable"),
+    ):
+        assert backend.is_transient(transient) is True
+    assert backend.is_transient(ArchiveRootError("missing capability")) is False
+
+
+def test_acquire_now_recovers_after_exhausted_and_failed_states() -> None:
+    async def exercise() -> None:
+        lease_after_exhausted = FakeLease()
+        backend = FakeBackend(
+            [
+                ConnectionError("boot not ready"),
+                ConnectionError("still not ready"),
+                lease_after_exhausted,
+            ]
+        )
+        lifecycle = RootLifecycle(
+            configuration(),
+            RetryConfiguration((0.01,)),
+            backend,
+        )
+        await lifecycle.observe_presence("192.0.2.5", "boot-1", True)
+        await wait_for_state(lifecycle, "exhausted")
+        assert backend.calls == 2
+
+        connection = await asyncio.wait_for(lifecycle.acquire_now(), 1.0)
+        assert connection is lease_after_exhausted.connection
+        assert lifecycle.snapshot().state == "rooted"
+        assert backend.calls == 3
+        await lifecycle.close()
+
+        lease_after_failed = FakeLease()
+        failed_backend = FakeBackend([RuntimeError("temporary structural error"), lease_after_failed])
+        failed_lifecycle = RootLifecycle(
+            configuration(),
+            RetryConfiguration((0.01,)),
+            failed_backend,
+        )
+        await failed_lifecycle.observe_presence("192.0.2.5", "boot-1", True)
+        await wait_for_state(failed_lifecycle, "failed")
+        connection = await asyncio.wait_for(failed_lifecycle.acquire_now(), 1.0)
+        assert connection is lease_after_failed.connection
+        assert failed_lifecycle.snapshot().state == "rooted"
+        await failed_lifecycle.close()
+
+    asyncio.run(exercise())
+
+
+def test_acquire_now_joins_inflight_acquisition_without_restarting() -> None:
+    class BlockingBackend:
+        def __init__(self, lease: FakeLease) -> None:
+            self.lease = lease
+            self.calls = 0
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def acquire(self, host: str) -> FakeLease:
+            self.calls += 1
+            self.started.set()
+            await self.release.wait()
+            return self.lease
+
+        def is_transient(self, error: BaseException) -> bool:
+            return isinstance(error, ConnectionError)
+
+    async def exercise() -> None:
+        lease = FakeLease()
+        backend = BlockingBackend(lease)
+        lifecycle = RootLifecycle(
+            configuration(),
+            RetryConfiguration((0.01,)),
+            backend,
+        )
+        await lifecycle.observe_presence("192.0.2.5", "boot-1", True)
+        await asyncio.wait_for(backend.started.wait(), 1.0)
+        waiter = asyncio.create_task(lifecycle.acquire_now())
+        await asyncio.sleep(0)
+        backend.release.set()
+        connection = await asyncio.wait_for(waiter, 1.0)
+        assert connection is lease.connection
+        assert backend.calls == 1
+        await lifecycle.close()
+
+    asyncio.run(exercise())

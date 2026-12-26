@@ -132,3 +132,42 @@ def test_remote_rule_rejects_a_source_ignored_by_its_action() -> None:
     }
     with pytest.raises(ConfigurationError, match="source is not valid for suppress"):
         parse_configuration(value)
+
+
+def test_optional_bridge_configuration_is_parsed() -> None:
+    value = base_configuration()
+    value["televisions"]["frame"] = {
+        "model": "ls03d",
+        "host": "192.0.2.60",
+    }
+    value["bridge"] = {
+        "enabled": True,
+        "host": "0.0.0.0",
+        "port": 8765,
+        "art_dir": "./art",
+        "television": "frame",
+        "sensor_token_file": "./sensor-token",
+    }
+    parsed = parse_configuration(value)
+    assert parsed.bridge.enabled is True
+    assert parsed.bridge.port == 8765
+    assert parsed.bridge.art_dir == "./art"
+    assert parsed.bridge.television == "frame"
+    assert parsed.bridge.sensor_token_file == "./sensor-token"
+
+
+def test_bridge_validation_rejects_missing_art_dir_and_non_ls03d_sensor() -> None:
+    missing_art = base_configuration()
+    missing_art["bridge"] = {"enabled": True}
+    with pytest.raises(ConfigurationError, match="requires bridge.art_dir"):
+        parse_configuration(missing_art)
+
+    wrong_model = base_configuration()
+    wrong_model["bridge"] = {
+        "enabled": True,
+        "art_dir": "./art",
+        "television": "living-room",
+        "sensor_token_file": "./sensor-token",
+    }
+    with pytest.raises(ConfigurationError, match="ls03d"):
+        parse_configuration(wrong_model)

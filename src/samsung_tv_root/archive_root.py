@@ -19,6 +19,7 @@ from .resources import payload_directory
 from .root_agent import (
     RootAgentConnection,
     RootAgentServer,
+    RootAgentUnavailableError,
     generate_secret,
     write_secret,
 )
@@ -53,6 +54,10 @@ class ArchiveRootError(RuntimeError):
     pass
 
 
+class ArchiveRootTransientError(ArchiveRootError):
+    """Retryable transport, SDB, or callback failure during archive-root setup."""
+
+
 @dataclass(frozen=True)
 class TargetAssessment:
     capabilities: str
@@ -64,6 +69,10 @@ class TargetAssessment:
 def _capture(client: SdbClient, command: str, timeout: float = 15.0) -> str:
     result = client.capture(command, timeout=timeout)
     if "[exit:0]" not in result.output:
+        if "[exit:" not in result.output:
+            raise ArchiveRootTransientError(
+                f"SDK command closed without exit status: {command}: {result.output.strip()}"
+            )
         raise ArchiveRootError(
             f"SDK command failed: {command}: {result.output.strip()}"
         )
@@ -123,7 +132,13 @@ def _check_target(client: SdbClient, runtime: str | None = None) -> TargetAssess
     if runtime is not None and runtime not in ("3.1", "6.0"):
         raise ArchiveRootError(f"unsupported explicit runtime: {runtime}")
     client.connect()
-    client.require_device()
+    try:
+        client.require_device()
+    except SdbError:
+        if hasattr(client, "disconnect"):
+            client.disconnect()
+        client.connect()
+        client.require_device()
     client.require_shell_injection()
     capabilities = _capture(client, "getcap /usr/bin/dotnet /usr/sbin/sdbd-tarlauncher")
     lines = capabilities.splitlines()
@@ -432,6 +447,19 @@ async def acquire(
         await server.close()
         if isinstance(error, ArchiveRootError):
             raise
+        if isinstance(
+            error,
+            (
+                SdbError,
+                RootAgentUnavailableError,
+                TimeoutError,
+                ConnectionError,
+                OSError,
+            ),
+        ):
+            raise ArchiveRootTransientError(
+                f"archive root acquisition failed: {error}"
+            ) from error
         raise ArchiveRootError(
             f"archive root acquisition failed: {error}"
         ) from error

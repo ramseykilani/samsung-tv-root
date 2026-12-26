@@ -115,6 +115,128 @@ def test_archive_route_rejects_missing_effective_capabilities(capabilities) -> N
         _check_target(Client())
 
 
+def test_archive_capture_without_exit_marker_is_transient() -> None:
+    from samsung_tv_root.archive_root import (
+        ArchiveRootError,
+        ArchiveRootTransientError,
+        _capture,
+    )
+    from samsung_tv_root.sdb import CaptureResult
+
+    class IncompleteClient:
+        def capture(self, command, timeout=15):
+            return CaptureResult("", 0)
+
+    class NonZeroClient:
+        def capture(self, command, timeout=15):
+            return CaptureResult("denied\n[exit:1]\n", 0)
+
+    with pytest.raises(ArchiveRootTransientError):
+        _capture(IncompleteClient(), "id")
+    with pytest.raises(ArchiveRootError) as info:
+        _capture(NonZeroClient(), "id")
+    assert not isinstance(info.value, ArchiveRootTransientError)
+
+
+def test_check_target_reconnects_once_when_sdb_device_is_offline() -> None:
+    from samsung_tv_root.archive_root import _check_target
+    from samsung_tv_root.sdb import CaptureResult, SdbError
+
+    class FlakySdbClient:
+        def __init__(self) -> None:
+            self.connects = 0
+            self.disconnects = 0
+            self.checks = 0
+
+        def connect(self) -> None:
+            self.connects += 1
+
+        def disconnect(self) -> None:
+            self.disconnects += 1
+
+        def require_device(self) -> None:
+            self.checks += 1
+            if self.checks == 1:
+                raise SdbError("SDB device 192.0.2.5:26101 is offline, not ready")
+
+        def require_shell_injection(self) -> None:
+            pass
+
+        def capture(self, command, timeout=15):
+            if command.startswith("getcap"):
+                output = (
+                    "/usr/bin/dotnet cap_setgid,cap_sys_admin=ei\n"
+                    "/usr/sbin/sdbd-tarlauncher cap_setgid,cap_setuid=eip"
+                )
+            elif "--list-runtimes" in command:
+                output = "Microsoft.NETCore.App 6.0.0 [/usr/share/dotnet]"
+            elif "tar --help" in command:
+                output = "--to-command"
+            else:
+                output = "hash-passwd /etc/passwd\nhash-key /usr/share/sdbd/public.pem"
+            return CaptureResult(output + "\n[exit:0]\n", 0)
+
+    client = FlakySdbClient()
+    assessment = _check_target(client)
+    assert assessment.runtime == "6.0"
+    assert client.disconnects == 1
+    assert client.connects == 2
+
+
+def test_archive_acquire_wraps_transport_errors_as_transient(
+    monkeypatch, tmp_path: Path
+) -> None:
+    import asyncio
+
+    from samsung_tv_root import archive_root
+    from samsung_tv_root.archive_root import (
+        AGENT_PAYLOAD_FILES,
+        ArchiveRootTransientError,
+        TargetAssessment,
+    )
+    from samsung_tv_root.sdb import SdbError
+
+    for name in AGENT_PAYLOAD_FILES:
+        (tmp_path / name).write_bytes(b"payload")
+
+    class FakeServer:
+        listening_port = 40000
+        secret = b"s" * 32
+
+        async def start(self) -> None:
+            pass
+
+        async def accept(self, timeout: float):
+            raise TimeoutError("callback timed out")
+
+        async def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(archive_root, "find_sdb", lambda: Path("sdb"))
+    monkeypatch.setattr(
+        archive_root,
+        "_check_target",
+        lambda client, runtime=None: TargetAssessment("caps", "hashes", "6.0", "detected"),
+    )
+    monkeypatch.setattr(archive_root, "_prepare_artifacts", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        archive_root,
+        "_stage",
+        lambda *args, **kwargs: (_ for _ in ()).throw(SdbError("push interrupted")),
+    )
+    monkeypatch.setattr(archive_root, "RootAgentServer", lambda *args, **kwargs: FakeServer())
+
+    with pytest.raises(ArchiveRootTransientError, match="push interrupted"):
+        asyncio.run(
+            archive_root.acquire(
+                "192.0.2.50",
+                callback_host="192.0.2.10",
+                bind_host="192.0.2.10",
+                payloads=tmp_path,
+            )
+        )
+
+
 @pytest.mark.parametrize("model", ("qn90b", "qn90f"))
 def test_archive_root_on_owner_tv(model: str) -> None:
     host = os.environ.get(f"SAMSUNG_TV_ARCHIVE_ROOT_{model.upper()}")

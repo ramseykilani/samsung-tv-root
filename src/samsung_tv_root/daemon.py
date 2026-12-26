@@ -9,6 +9,7 @@ import socket
 from pathlib import Path
 from typing import Any
 
+from .bridge import BridgeServer, load_or_create_token
 from .capabilities import TelevisionCapabilities
 from .config import ApplicationConfiguration, TelevisionConfiguration
 from .control_api import ControlApiServer, EventBroker
@@ -20,6 +21,10 @@ from .remote import RemoteInputCoordinator, list_input_devices
 from .systemd_notify import ready, status, stopping
 
 
+NETWORK_RETRY_DELAYS = (1.0, 2.0, 5.0, 10.0, 15.0, 30.0)
+DISCOVERY_RETRY_DELAYS = (3.0, 5.0, 10.0, 20.0, 30.0)
+
+
 class DaemonError(RuntimeError):
     pass
 
@@ -29,9 +34,12 @@ class SamsungTvRootDaemon:
         self,
         configuration: ApplicationConfiguration,
         control_file: Path | None = None,
+        *,
+        config_directory: Path | None = None,
     ) -> None:
         self.configuration = configuration
         self.control_file = control_file or default_control_file()
+        self.config_directory = config_directory
         self.events = EventBroker()
         self.lifecycles = {
             television.name: RootLifecycle(television, configuration.retry)
@@ -63,38 +71,58 @@ class SamsungTvRootDaemon:
             self.handle_request,
             self.events,
         )
+        self.bridge: BridgeServer | None = None
         self.discovery: SsdpPresenceDiscovery | None = None
         self._host_addresses: dict[str, frozenset[str]] = {}
         self._stop = asyncio.Event()
         self._logger = logging.getLogger("samsung_tv_root.daemon")
 
     async def run(self) -> None:
-        self._host_addresses = await self._resolve_hosts()
-        self.discovery = SsdpPresenceDiscovery(
-            tuple(
-                sorted(
-                    {
-                        address
-                        for addresses in self._host_addresses.values()
-                        for address in addresses
-                    }
-                )
-            ),
-            tuple(
-                television.device_id
-                for television in self.configuration.televisions
-                if television.device_id is not None
-            ),
-        )
         loop = asyncio.get_running_loop()
         for signal_number in (signal.SIGINT, signal.SIGTERM):
             with contextlib.suppress(NotImplementedError):
                 loop.add_signal_handler(signal_number, self._stop.set)
+        bridge_server = self._build_bridge()
         await self.control.start()
         try:
-            await self.discovery.start()
+            if bridge_server is not None:
+                await self._start_bridge_until_ready(bridge_server)
+                if self._stop.is_set():
+                    return
+                self.bridge = bridge_server
+                self._logger.info(
+                    "LAN bridge listening on http://%s:%s (art=%s television=%s)",
+                    self.configuration.bridge.host,
+                    self.configuration.bridge.port,
+                    bridge_server.art_directory,
+                    bridge_server.television or "none",
+                )
+            resolved = await self._resolve_hosts_until_ready()
+            if self._stop.is_set():
+                return
+            self._host_addresses = resolved
+            self.discovery = SsdpPresenceDiscovery(
+                tuple(
+                    sorted(
+                        {
+                            address
+                            for addresses in self._host_addresses.values()
+                            for address in addresses
+                        }
+                    )
+                ),
+                tuple(
+                    television.device_id
+                    for television in self.configuration.televisions
+                    if television.device_id is not None
+                ),
+            )
+            await self._start_discovery_until_ready(self.discovery)
+            if self._stop.is_set():
+                return
             ready(f"Watching {len(self.lifecycles)} Samsung TV configuration(s)")
             receive_task = asyncio.create_task(self._receive_presence())
+            discovery_task = asyncio.create_task(self._maintain_discovery())
             lifecycle_tasks = tuple(
                 asyncio.create_task(self._watch_lifecycle(name, lifecycle))
                 for name, lifecycle in self.lifecycles.items()
@@ -102,16 +130,16 @@ class SamsungTvRootDaemon:
             try:
                 await self._stop.wait()
             finally:
-                receive_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await receive_task
-                for task in lifecycle_tasks:
+                for task in (receive_task, discovery_task, *lifecycle_tasks):
                     task.cancel()
-                for task in lifecycle_tasks:
+                for task in (receive_task, discovery_task, *lifecycle_tasks):
                     with contextlib.suppress(asyncio.CancelledError):
                         await task
         finally:
             stopping("Closing Samsung TV controllers")
+            if self.bridge is not None:
+                await self.bridge.close()
+                self.bridge = None
             if self.discovery is not None:
                 await self.discovery.close()
             for coordinator in self.native_events.values():
@@ -121,6 +149,132 @@ class SamsungTvRootDaemon:
             for lifecycle in self.lifecycles.values():
                 await lifecycle.close()
             await self.control.close()
+
+    def _resolve_config_path(self, raw_path: str) -> Path:
+        path = Path(raw_path).expanduser()
+        if not path.is_absolute() and self.config_directory is not None:
+            path = self.config_directory / path
+        return path.resolve()
+
+    def _build_bridge(self) -> BridgeServer | None:
+        bridge = self.configuration.bridge
+        if not bridge.enabled:
+            return None
+        assert bridge.art_dir is not None
+        art_directory = self._resolve_config_path(bridge.art_dir)
+        if not art_directory.is_dir():
+            raise DaemonError(f"bridge art directory does not exist: {art_directory}")
+        sensor_token: str | None = None
+        if bridge.sensor_token_file is not None:
+            token_path = self._resolve_config_path(bridge.sensor_token_file)
+            try:
+                sensor_token = token_path.read_text(encoding="utf-8").strip()
+            except OSError as error:
+                raise DaemonError(
+                    f"cannot read bridge sensor token file {token_path}: {error}"
+                ) from error
+            if len(sensor_token) < 32:
+                raise DaemonError("bridge sensor token must contain at least 32 characters")
+        token = load_or_create_token(self.control_file)
+        return BridgeServer(
+            art_directory=art_directory,
+            control_file=self.control_file,
+            token=token,
+            television=bridge.television,
+            timeout=bridge.timeout,
+            sensor_token=sensor_token,
+        )
+
+    async def _wait_for_retry(self, delay: float) -> bool:
+        try:
+            await asyncio.wait_for(self._stop.wait(), timeout=delay)
+            return False
+        except TimeoutError:
+            return not self._stop.is_set()
+
+    async def _start_bridge_until_ready(self, bridge_server: BridgeServer) -> None:
+        bridge = self.configuration.bridge
+        attempt = 0
+        while not self._stop.is_set():
+            try:
+                await bridge_server.start(bridge.host, bridge.port)
+                return
+            except OSError as error:
+                delay = NETWORK_RETRY_DELAYS[
+                    min(attempt, len(NETWORK_RETRY_DELAYS) - 1)
+                ]
+                attempt += 1
+                self._logger.warning(
+                    "bridge bind on %s:%s failed (%s); retrying in %gs",
+                    bridge.host,
+                    bridge.port,
+                    error,
+                    delay,
+                )
+                if not await self._wait_for_retry(delay):
+                    return
+
+    async def _resolve_hosts_until_ready(self) -> dict[str, frozenset[str]]:
+        attempt = 0
+        while not self._stop.is_set():
+            try:
+                return await self._resolve_hosts()
+            except DaemonError as error:
+                delay = NETWORK_RETRY_DELAYS[
+                    min(attempt, len(NETWORK_RETRY_DELAYS) - 1)
+                ]
+                attempt += 1
+                self._logger.warning(
+                    "%s; retrying host resolution in %gs",
+                    error,
+                    delay,
+                )
+                if not await self._wait_for_retry(delay):
+                    return {}
+        return {}
+
+    async def _start_discovery_until_ready(
+        self,
+        discovery: SsdpPresenceDiscovery,
+    ) -> None:
+        attempt = 0
+        while not self._stop.is_set():
+            try:
+                await discovery.start()
+                return
+            except OSError as error:
+                delay = NETWORK_RETRY_DELAYS[
+                    min(attempt, len(NETWORK_RETRY_DELAYS) - 1)
+                ]
+                attempt += 1
+                self._logger.warning(
+                    "SSDP discovery start failed (%s); retrying in %gs",
+                    error,
+                    delay,
+                )
+                if not await self._wait_for_retry(delay):
+                    return
+
+    def _has_undiscovered_televisions(self) -> bool:
+        return any(
+            television.root_on_presence
+            and self.lifecycles[television.name].presence == "unknown"
+            for television in self.configuration.televisions
+        )
+
+    async def _maintain_discovery(self) -> None:
+        attempt = 0
+        while not self._stop.is_set() and self._has_undiscovered_televisions():
+            delay = DISCOVERY_RETRY_DELAYS[
+                min(attempt, len(DISCOVERY_RETRY_DELAYS) - 1)
+            ]
+            attempt += 1
+            if not await self._wait_for_retry(delay):
+                return
+            if not self._has_undiscovered_televisions():
+                return
+            if self.discovery is not None:
+                self.discovery.send_search()
 
     async def handle_request(self, request: dict[str, Any]) -> dict[str, Any]:
         action = request.get("action")

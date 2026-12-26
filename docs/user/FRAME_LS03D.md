@@ -236,9 +236,24 @@ The startup output prints the listening URL, the art manifest URL
 bearer token (persisted in `bridge-token` beside the control file,
 mode 600).
 
-The bridge runs separately from the controller. Keep its foreground process
-running while needed. `service install` manages only the controller on supported
-Linux hosts; it does not install the bridge.
+To run the root daemon and LAN bridge together in one process (recommended so
+they always start and recover together after a PC restart), add a `[bridge]`
+table to `config.toml` and run `samsung-tv-root daemon run`:
+
+```toml
+[bridge]
+enabled = true
+host = "0.0.0.0"
+port = 8765
+art_dir = "C:/Users/<you>/Pictures/tv-art"
+television = "frame"
+sensor_token_file = "C:/Users/<you>/.config/samsung-tv-root/sensor-token"
+```
+
+Reserve static LAN IPs (DHCP reservations) for both the PC and the TV on your
+router so Developer Mode's `Host PC IP`, `config.toml`, and `framed/bridge.local.json`
+do not drift after a restart. On Windows, run `samsung-tv-root.exe daemon run`
+from a single Scheduled Task set to start at logon and restart on failure.
 
 Alexa integration is not supplied by this repository. A custom skill, external
 hosting, and secure connectivity would be separate development work. This guide

@@ -6,7 +6,11 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .archive_root import ArchiveRootLease, acquire as archive_root_acquire
+from .archive_root import (
+    ArchiveRootLease,
+    ArchiveRootTransientError,
+    acquire as archive_root_acquire,
+)
 from .compatibility import QN90F_PROFILE, TargetCompatibilityError
 from .config import (
     GENERIC_MODEL_NAMES,
@@ -206,6 +210,7 @@ class ArchiveRootBackend:
         return isinstance(
             error,
             (
+                ArchiveRootTransientError,
                 SdbError,
                 RootAgentUnavailableError,
                 TimeoutError,
@@ -327,14 +332,18 @@ class RootLifecycle:
             raise RootLifecycleError("root lifecycle is closed")
         if self.lease is not None and not self.lease.connection.closed:
             return self.lease.connection
-        self.presence = "online"
-        self.attempt = 0
-        self._retry_index = 0
-        self.error = None
-        self._cancel_retry()
-        self._start_acquisition()
+        if self._acquisition is None:
+            self.presence = "online"
+            self.attempt = 0
+            self._retry_index = 0
+            self.error = None
+            self.state = "idle"
+            self._cancel_retry()
+            self._start_acquisition()
         revision = self._revision
         while True:
+            if self._closed:
+                raise RootLifecycleError("root lifecycle is closed")
             if self.lease is not None and not self.lease.connection.closed:
                 return self.lease.connection
             if self.state in {"failed", "exhausted"}:

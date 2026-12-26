@@ -17,6 +17,7 @@ Only stdlib is used so the bridge runs wherever the package is installed.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
 import json
 import re
@@ -48,6 +49,9 @@ INTENT_ACTION_ALLOWLIST = frozenset(
 )
 MAX_BODY_BYTES = 64 * 1024
 MAX_LISTEN_QUEUE = 64
+# Strictly below Framed's 8s XHR timeout so cold root acquisitions return a
+# clean 502 before the TV aborts the socket while the daemon keeps acquiring.
+SENSOR_CONTROL_TIMEOUT = 6.5
 
 
 class BridgeError(RuntimeError):
@@ -148,14 +152,26 @@ class BridgeServer:
             backlog=MAX_LISTEN_QUEUE,
         )
 
+    async def close(self) -> None:
+        task = self._sensor_refresh_task
+        self._sensor_refresh_task = None
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        server = self.server
+        self.server = None
+        if server is not None:
+            server.close()
+            await server.wait_closed()
+
     async def serve_forever(self) -> None:
         assert self.server is not None
         try:
             async with self.server:
                 await self.server.serve_forever()
         finally:
-            if self._sensor_refresh_task is not None and not self._sensor_refresh_task.done():
-                self._sensor_refresh_task.cancel()
+            await self.close()
 
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -250,7 +266,7 @@ class BridgeServer:
                 "command": SENSOR_COMMAND,
                 "timeout": 5.0,
             },
-            timeout=8.0,
+            timeout=SENSOR_CONTROL_TIMEOUT,
         )
         sensor = parse_ambient_result(result)
         self._sensor_cache = (time.monotonic(), sensor)

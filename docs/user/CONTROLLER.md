@@ -83,9 +83,14 @@ setting false unless unsigned native execution is required.
 
 ## Lifecycle
 
-At startup, the daemon resolves each configured host, opens its authenticated
-loopback control endpoint, joins SSDP notifications, and sends one discovery
-request. A matching response or alive notification starts root acquisition.
+At startup, the daemon opens its authenticated loopback control endpoint (and
+optional embedded LAN bridge when `[bridge].enabled = true`), resolves each
+configured host (retrying with backoff if host networking is still coming up),
+joins SSDP notifications on the routed interfaces, and sends multicast and
+unicast discovery requests. While a `root_on_presence` TV has not yet reported
+presence after startup, the daemon repeats lightweight SSDP discovery with
+backoff until the TV is seen. A matching response or alive notification starts
+root acquisition.
 
 The acquisition sequence is:
 
@@ -100,12 +105,13 @@ The acquisition sequence is:
 The root connection is monitored directly. If it closes while the same TV boot
 is still present, the controller uses the finite retry delays from the
 configuration. A new SSDP boot generation resets that bounded attempt state.
-There is no periodic root probe, polling loop, TV-side boot unit, or host
-service restart policy.
+There is no periodic root exploit probe, TV-side boot unit, or systemd unit
+restart policy.
 
 Set `root_on_presence = false` for a profile when acquisition should happen only
 after an explicit `root acquire my-tv` command. After transient retries are
-exhausted, `root acquire my-tv` also starts a fresh manual attempt.
+exhausted, `root acquire my-tv` (or any on-demand command) starts a fresh
+attempt.
 
 ## Running it
 
