@@ -315,10 +315,28 @@ internal static class SamsungTvRemoteInputAgent
             connection.GetAwaiter().GetResult();
             client.NoDelay = true;
             client.SendTimeout = 2000;
-            client.Client.SetSocketOption(
-                SocketOptionLevel.Socket,
-                SocketOptionName.KeepAlive,
-                true);
+            try
+            {
+                client.Client.SetSocketOption(
+                    SocketOptionLevel.Socket,
+                    SocketOptionName.KeepAlive,
+                    true);
+                client.Client.SetSocketOption(
+                    SocketOptionLevel.Tcp,
+                    SocketOptionName.TcpKeepAliveTime,
+                    15);
+                client.Client.SetSocketOption(
+                    SocketOptionLevel.Tcp,
+                    SocketOptionName.TcpKeepAliveInterval,
+                    5);
+                client.Client.SetSocketOption(
+                    SocketOptionLevel.Tcp,
+                    SocketOptionName.TcpKeepAliveRetryCount,
+                    3);
+            }
+            catch
+            {
+            }
             using (NetworkStream stream = client.GetStream())
             {
                 string hello = ReadLine(stream);

@@ -342,6 +342,19 @@ class RemoteInputCoordinator:
     ) -> None:
         self.attempt += 1
         try:
+            if not self.sessions and callable(getattr(root_connection, "execute", None)):
+                with contextlib.suppress(Exception):
+                    await root_connection.execute(
+                        "for p in /proc/[0-9]*; do "
+                        "pid=${p#/proc/}; "
+                        '[ "$pid" = "$$" ] && continue; '
+                        '[ -r "$p/cmdline" ] || continue; '
+                        "cmd=$(tr '[:cntrl:]' ' ' < \"$p/cmdline\" 2>/dev/null); "
+                        'case "$cmd" in "/usr/bin/dotnet "*SamsungTvRemoteInputAgent.dll*) '
+                        'kill "$pid" 2>/dev/null || true ;; esac; '
+                        "done",
+                        5.0,
+                    )
             for device in self.television.remote.devices:
                 session = await self._launch(root_connection, host, device)
                 self.sessions[device.name] = session

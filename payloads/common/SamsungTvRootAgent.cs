@@ -110,6 +110,7 @@ internal static class SamsungTvRootAgent
             }
             connect.GetAwaiter().GetResult();
             client.NoDelay = true;
+            ConfigureKeepAlive(client.Client);
             using (NetworkStream stream = client.GetStream())
             {
                 string hello = ReadLine(stream);
@@ -333,6 +334,32 @@ internal static class SamsungTvRootAgent
                             Convert.ToBase64String(result.StandardError)));
                 }
             }
+        }
+    }
+
+    private static void ConfigureKeepAlive(Socket socket)
+    {
+        try
+        {
+            socket.SetSocketOption(
+                SocketOptionLevel.Socket,
+                SocketOptionName.KeepAlive,
+                true);
+            socket.SetSocketOption(
+                SocketOptionLevel.Tcp,
+                SocketOptionName.TcpKeepAliveTime,
+                15);
+            socket.SetSocketOption(
+                SocketOptionLevel.Tcp,
+                SocketOptionName.TcpKeepAliveInterval,
+                5);
+            socket.SetSocketOption(
+                SocketOptionLevel.Tcp,
+                SocketOptionName.TcpKeepAliveRetryCount,
+                3);
+        }
+        catch
+        {
         }
     }
 

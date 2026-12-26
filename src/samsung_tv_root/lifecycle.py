@@ -174,7 +174,10 @@ class Qn90fRootBackend:
     def _preflight(host: str) -> None:
         client = SdbClient(find_sdb(), host)
         client.connect()
-        result = client.capture(QN90F_PROFILE.probe_command(), timeout=20.0)
+        try:
+            result = client.capture(QN90F_PROFILE.probe_command(), timeout=20.0)
+        finally:
+            client.disconnect()
         try:
             QN90F_PROFILE.assess(result.output).require_compatible()
         except TargetCompatibilityError as error:

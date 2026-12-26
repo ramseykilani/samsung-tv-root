@@ -237,6 +237,130 @@ def test_archive_acquire_wraps_transport_errors_as_transient(
         )
 
 
+def test_archive_acquire_detaches_agent_and_disconnects_sdb(
+    monkeypatch, tmp_path: Path
+) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from samsung_tv_root import archive_root
+    from samsung_tv_root.archive_root import AGENT_PAYLOAD_FILES, TargetAssessment
+    from samsung_tv_root.sdb import CaptureResult
+
+    for name in AGENT_PAYLOAD_FILES:
+        (tmp_path / name).write_bytes(b"payload")
+
+    executed: list[str] = []
+    disconnects = 0
+    detach_flags: list[bool] = []
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def capture(self, command, **kwargs) -> CaptureResult:
+            return CaptureResult("[exit:0]\n", 0)
+
+        def disconnect(self) -> None:
+            nonlocal disconnects
+            disconnects += 1
+
+    class FakeConnection:
+        def __init__(self) -> None:
+            self.closed = False
+            self.identity = SimpleNamespace(pid=4242)
+
+        async def ping(self):
+            return self.identity
+
+        async def execute(self, command: str, timeout: float = 10.0):
+            executed.append(command)
+            return SimpleNamespace(exit_code=0, timed_out=False, stdout="", stderr="")
+
+        async def shutdown(self) -> None:
+            self.closed = True
+
+        async def close(self) -> None:
+            self.closed = True
+
+    class FakeServer:
+        listening_port = 40000
+        secret = b"s" * 32
+
+        async def start(self) -> None:
+            pass
+
+        async def accept(self, timeout: float):
+            return FakeConnection()
+
+        async def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(archive_root, "find_sdb", lambda: Path("sdb"))
+    monkeypatch.setattr(archive_root, "SdbClient", FakeClient)
+    monkeypatch.setattr(
+        archive_root,
+        "_check_target",
+        lambda client, runtime=None: TargetAssessment("caps", "hashes", "6.0", "detected"),
+    )
+    monkeypatch.setattr(
+        archive_root,
+        "_prepare_artifacts",
+        lambda *args, **kwargs: detach_flags.append(bool(kwargs.get("detach"))),
+    )
+    monkeypatch.setattr(archive_root, "_stage", lambda *args, **kwargs: None)
+    monkeypatch.setattr(archive_root, "RootAgentServer", lambda *args, **kwargs: FakeServer())
+
+    async def exercise() -> None:
+        lease = await archive_root.acquire(
+            "192.0.2.50",
+            callback_host="192.0.2.10",
+            bind_host="192.0.2.10",
+            payloads=tmp_path,
+        )
+        assert detach_flags == [True]
+        assert disconnects == 1
+        assert any("SamsungTvRootAgent.dll" in cmd and "4242" in cmd for cmd in executed)
+        await lease.close()
+        assert disconnects == 1
+        assert any("/bin/rm -rf" in cmd for cmd in executed)
+
+    asyncio.run(exercise())
+
+
+def test_prepare_artifacts_detach_backgrounds_agent(monkeypatch, tmp_path: Path) -> None:
+    import tarfile
+    from pathlib import PurePosixPath
+
+    from samsung_tv_root import archive_root
+
+    def fake_openssl(*arguments: str) -> None:
+        if arguments[0] == "genpkey":
+            Path(arguments[-1]).write_text("PRIV", encoding="ascii")
+        elif arguments[0] == "pkey":
+            Path(arguments[-1]).write_text("PUB", encoding="ascii")
+        elif arguments[0] == "dgst" and "-sign" in arguments:
+            out_index = arguments.index("-out") + 1
+            Path(arguments[out_index]).write_bytes(b"SIG")
+
+    monkeypatch.setattr(archive_root, "_openssl", fake_openssl)
+    archive_root._prepare_artifacts(
+        tmp_path,
+        "6.0",
+        "archive-root-0123456789abcdef",
+        "192.0.2.10",
+        40000,
+        b"s" * 32,
+        PurePosixPath("/home/owner/share/tmp/sdk_tools/samsung-tv-root"),
+        detach=True,
+    )
+    with tarfile.open(tmp_path / "archive-root-0123456789abcdef.tar.gz", "r:gz") as archive:
+        script = archive.extractfile("launch.sh").read().decode("ascii")
+    assert "/usr/bin/setsid /usr/bin/dotnet " in script
+    assert "</dev/null >/dev/null 2>&1 3>&- &" in script
+    assert "exec /usr/bin/dotnet" not in script
+
+
 @pytest.mark.parametrize("model", ("qn90b", "qn90f"))
 def test_archive_root_on_owner_tv(model: str) -> None:
     host = os.environ.get(f"SAMSUNG_TV_ARCHIVE_ROOT_{model.upper()}")

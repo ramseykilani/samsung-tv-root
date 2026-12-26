@@ -192,6 +192,8 @@ def _prepare_artifacts(
     secret: bytes,
     staging: PurePosixPath,
     runtime_config_files: tuple[str, ...] = RUNTIME_CONFIG_FILES,
+    *,
+    detach: bool = False,
 ) -> None:
     private_key = directory / "private.pem"
     public_key = directory / "public.pem"
@@ -226,11 +228,19 @@ def _prepare_artifacts(
             json.dumps(runtime_config) + "\n", encoding="ascii"
         )
     write_secret(directory / "root-agent.token", secret)
-    script = (
-        "#!/bin/sh\n"
-        f"exec /usr/bin/dotnet {staging}/SamsungTvRootAgent.dll "
-        f"{callback_host} {callback_port} {staging}/root-agent.token {staging}\n"
-    ).encode("ascii")
+    if detach:
+        script = (
+            "#!/bin/sh\n"
+            f"/usr/bin/setsid /usr/bin/dotnet {staging}/SamsungTvRootAgent.dll "
+            f"{callback_host} {callback_port} {staging}/root-agent.token {staging} "
+            "</dev/null >/dev/null 2>&1 3>&- &\n"
+        ).encode("ascii")
+    else:
+        script = (
+            "#!/bin/sh\n"
+            f"exec /usr/bin/dotnet {staging}/SamsungTvRootAgent.dll "
+            f"{callback_host} {callback_port} {staging}/root-agent.token {staging}\n"
+        ).encode("ascii")
     with tarfile.open(archive, "w:gz") as output:
         member = tarfile.TarInfo("launch.sh")
         member.size = len(script)
@@ -285,6 +295,33 @@ def _stage(
     )
 
 
+def _safe_disconnect(client: SdbClient) -> None:
+    disconnect = getattr(client, "disconnect", None)
+    if callable(disconnect):
+        with contextlib.suppress(Exception):
+            disconnect()
+
+
+def _cleanup_ephemeral_command(
+    staging: PurePosixPath,
+    package: str,
+    current_pid: int,
+) -> str:
+    archive = ON_DEMAND / f"{package}.tar.gz"
+    signature = ON_DEMAND / f"{package}.tar.gz.signature"
+    return (
+        f"/bin/rm -f {archive} {signature} {staging}/public.pem {staging}/passwd; "
+        "for p in /proc/[0-9]*; do "
+        "pid=${p#/proc/}; "
+        f'[ "$pid" = "$$" ] || [ "$pid" = "{current_pid}" ] && continue; '
+        '[ -r "$p/cmdline" ] || continue; '
+        "cmd=$(tr '[:cntrl:]' ' ' < \"$p/cmdline\" 2>/dev/null); "
+        'case "$cmd" in "/usr/bin/dotnet "*SamsungTvRootAgent.dll*) '
+        'kill "$pid" 2>/dev/null || true ;; esac; '
+        "done"
+    )
+
+
 def _cleanup(client: SdbClient, staging: PurePosixPath, package: str) -> bool:
     archive = ON_DEMAND / f"{package}.tar.gz"
     signature = ON_DEMAND / f"{package}.tar.gz.signature"
@@ -328,6 +365,14 @@ class ArchiveRootLease:
                 await self.connection.shutdown()
 
     async def close(self) -> None:
+        if not self.connection.closed:
+            archive = ON_DEMAND / f"{self.package}.tar.gz"
+            signature = ON_DEMAND / f"{self.package}.tar.gz.signature"
+            with contextlib.suppress(Exception):
+                await self.connection.execute(
+                    f"/bin/rm -rf {self.staging} && /bin/rm -f {archive} {signature}",
+                    5.0,
+                )
         with contextlib.suppress(Exception):
             await self.shutdown()
         with contextlib.suppress(Exception):
@@ -338,8 +383,6 @@ class ArchiveRootLease:
                 await asyncio.wait_for(
                     asyncio.shield(self.launch_task), timeout=5
                 )
-        with contextlib.suppress(Exception):
-            await asyncio.to_thread(_cleanup, self.client, self.staging, self.package)
 
 
 async def acquire(
@@ -365,25 +408,26 @@ async def acquire(
     bind = bind_host or callback
     ipaddress.IPv4Address(bind)
     client = SdbClient(find_sdb(), tv_host, timeout=sdb_timeout)
-    assessment = await asyncio.to_thread(_check_target, client, runtime)
-    payloads = payloads or payload_directory(
-        "common31" if assessment.runtime == "3.1" else "common"
-    )
-    for name in AGENT_PAYLOAD_FILES:
-        if not (payloads / name).is_file():
-            build_target = (
-                "common31-payload" if assessment.runtime == "3.1" else "common-payload"
-            )
-            raise ArchiveRootError(
-                f"missing payload {payloads / name}; re-extract the release or "
-                f"run 'make {build_target}' in the source checkout"
-            )
-    package = "archive-root-" + secrets.token_hex(8)
-    server = RootAgentServer(bind, 0, tv_host, generate_secret(), require_root=True)
-    await server.start()
+    server: RootAgentServer | None = None
     launch_task: asyncio.Task[CaptureResult] | None = None
     staged = False
+    package = "archive-root-" + secrets.token_hex(8)
     try:
+        assessment = await asyncio.to_thread(_check_target, client, runtime)
+        payloads = payloads or payload_directory(
+            "common31" if assessment.runtime == "3.1" else "common"
+        )
+        for name in AGENT_PAYLOAD_FILES:
+            if not (payloads / name).is_file():
+                build_target = (
+                    "common31-payload" if assessment.runtime == "3.1" else "common-payload"
+                )
+                raise ArchiveRootError(
+                    f"missing payload {payloads / name}; re-extract the release or "
+                    f"run 'make {build_target}' in the source checkout"
+                )
+        server = RootAgentServer(bind, 0, tv_host, generate_secret(), require_root=True)
+        await server.start()
         with tempfile.TemporaryDirectory(prefix="samsung-tv-archive-root-") as temp:
             directory = Path(temp)
             _prepare_artifacts(
@@ -395,6 +439,7 @@ async def acquire(
                 server.secret,
                 AGENT_DIRECTORY,
                 AGENT_RUNTIME_CONFIG_FILES,
+                detach=True,
             )
             await asyncio.to_thread(
                 _stage,
@@ -428,6 +473,18 @@ async def acquire(
                     await connection.shutdown()
                 await connection.close()
                 raise
+            if not launch_task.done():
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(asyncio.shield(launch_task), timeout=10)
+            with contextlib.suppress(Exception):
+                await connection.execute(
+                    _cleanup_ephemeral_command(
+                        AGENT_DIRECTORY,
+                        package,
+                        connection.identity.pid,
+                    ),
+                    5.0,
+                )
             return ArchiveRootLease(
                 client,
                 server,
@@ -444,7 +501,8 @@ async def acquire(
         if staged:
             with contextlib.suppress(ArchiveRootError, SdbError):
                 await asyncio.to_thread(_cleanup, client, AGENT_DIRECTORY, package)
-        await server.close()
+        if server is not None:
+            await server.close()
         if isinstance(error, ArchiveRootError):
             raise
         if isinstance(
@@ -463,6 +521,10 @@ async def acquire(
         raise ArchiveRootError(
             f"archive root acquisition failed: {error}"
         ) from error
+    finally:
+        # Release the TV's single SDB client slot immediately so a later PC
+        # reboot or crash cannot leave sdbd wedged on a stale TCP socket.
+        await asyncio.to_thread(_safe_disconnect, client)
 
 
 async def probe(
@@ -604,6 +666,7 @@ async def probe(
             except (ArchiveRootError, SdbError):
                 pass
         final_hashes = await asyncio.to_thread(_capture, client, SYSTEM_HASH_COMMAND)
+        await asyncio.to_thread(_safe_disconnect, client)
         if "evidence" in locals():
             evidence["system_files_unchanged"] = (
                 final_hashes == assessment.original_hashes
