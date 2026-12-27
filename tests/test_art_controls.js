@@ -64,6 +64,29 @@ const root = path.resolve(__dirname, '../framed');
     await arrow('ArrowRight');
     assert.equal(await row('brightness').isVisible(), false);
     assert.equal(await row('artFloor').count(), 0);
+    await row('color').focus();
+    for (const tone of ['oat', 'stone']) {
+      await arrow('ArrowRight');
+      assert.equal(await stage.getAttribute('data-mat'), tone);
+    }
+    await row('style').focus();
+    await arrow('ArrowRight');
+    assert.equal(await page.locator('#art-frame').getAttribute('data-style'), 'canvas');
+    assert.equal(await row('color').isVisible(), false);
+    assert.equal(await stage.locator('.side:visible').count(), 0);
+    await page.keyboard.press('s');
+    await stage.locator('.art-layer[data-active="true"]').evaluate(async layer => {
+      const css = getComputedStyle(layer);
+      if (css.borderImageSource !== css.backgroundImage || !parseFloat(css.borderImageOutset))
+        throw new Error('Canvas should extend the active painting into the shift margin');
+      const texture = new Image();
+      texture.src = getComputedStyle(layer.parentElement, '::after').backgroundImage.slice(5, -2);
+      await texture.decode();
+    });
+    await page.keyboard.press('s');
+    await row('style').focus();
+    await arrow('ArrowLeft');
+    assert.equal(await stage.getAttribute('data-mat'), 'stone');
     // Rebuilding the colour row must leave focus on Style.
     await row('style').focus();
     await arrow('ArrowLeft');

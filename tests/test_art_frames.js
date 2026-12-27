@@ -94,6 +94,10 @@ assert.equal(restart.specs().light,undefined);
 console.log('Art frames: legacy migration, per-picture persistence, inherited look, colour memory, Pixel shift and scoped Reset passed.');
 
 for (const [width,height,margin] of [[1920,1080,3],[3840,2160,6]]) {
+  const canvas=boot({art:{style:'canvas',drift:'off'}},width,height);
+  assert.equal(canvas.node('art-frame').style.width,width+'px');
+  assert.equal(canvas.node('art-frame').style.height,height+'px');
+  assert.equal(canvas.specs().color.hidden,true);
   const shifted=boot({art:{style:'none',drift:'on'}},width,height);
   const stage=shifted.node('art-stage');
   for (const side of ['top','bottom','left','right']) assert.equal(stage.style[side],margin+'px');

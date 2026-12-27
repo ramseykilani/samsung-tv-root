@@ -26,6 +26,7 @@ window.framed = window.framed || {};
   var STYLES = [
     { value: 'none', label: 'None', colors: [] },
     { value: 'museum', label: 'Museum mat', colors: [col('cotton', 'Cotton'), col('oat', 'Oat'), col('stone', 'Stone')] },
+    { value: 'canvas', label: 'Canvas', colors: [] },
     { value: 'setin', label: 'Set in', colors: [col('black', 'Black')] },
     { value: 'gap', label: 'Shadow gap', colors: [col('black', 'Black'), col('charcoal', 'Charcoal')] },
     { value: 'thin', label: 'Thin frame', colors: [col('black', 'Black'), col('gold', 'Gold line'), col('silver', 'Silver line')] },
@@ -165,7 +166,7 @@ window.framed = window.framed || {};
     var r = st.getBoundingClientRect();
     if (!r.width || !r.height) return;   // not laid out (screen hidden): dressed again when shown
     var mm = Math.min(r.width, r.height) / SCREEN_MM_SHORT;
-    var bw = lk.style === 'none' ? 0 : Math.max(1, Math.round(cssMM(fr, '--band-mm') * mm));
+    var bw = lk.style === 'none' || lk.style === 'canvas' ? 0 : Math.max(1, Math.round(cssMM(fr, '--band-mm') * mm));
     st.style.setProperty('--mm', mm + 'px');
     st.style.setProperty('--bw', bw + 'px');
 
@@ -208,6 +209,11 @@ window.framed = window.framed || {};
     api.set('drift', s.drift);
   }
 
+  function paintLayer(layer, src) {
+    layer.style.backgroundImage = 'url("' + src + '")';
+    layer.style.borderImageSource = layer.style.backgroundImage; // Canvas edge extension
+  }
+
   // Paint the picture on the inactive layer, then flip — the opacity transition is --fr-motion-art.
   // On the very first paint (entering Art), paint directly onto the active layer so the picture
   // appears on Frame 1 instead of fading in from black over 900ms.
@@ -219,7 +225,7 @@ window.framed = window.framed || {};
     var first = !shownSrc;
     shownSrc = item.src;
     if (first) {
-      layers[active].style.backgroundImage = 'url("' + item.src + '")';
+      paintLayer(layers[active], item.src);
       layers[active].setAttribute('data-active', 'true');
       layers[1 - active].setAttribute('data-active', 'false');
       return;
@@ -228,7 +234,7 @@ window.framed = window.framed || {};
     img.onload = function () {
       if (shownSrc !== item.src) return; // superseded by a faster advance
       var nextLayer = layers[1 - active];
-      nextLayer.style.backgroundImage = 'url("' + item.src + '")';
+      paintLayer(nextLayer, item.src);
       nextLayer.setAttribute('data-active', 'true');
       layers[active].setAttribute('data-active', 'false');
       active = 1 - active;
@@ -241,7 +247,11 @@ window.framed = window.framed || {};
     return v + ' ' + (c === 'days' ? (v === 1 ? 'day' : 'days') : (v === 1 ? 'hour' : 'hours'));
   }
 
-  function layout() { applyDrift(); dress(stage, frame, s); }
+  function layout() {
+    el.setAttribute('data-style', s.style);
+    applyDrift();
+    dress(stage, frame, s);
+  }
 
   // ---- the picture grid: every library picture as a thumbnail cropped as the screen will show it ----
   function buildPictures() {
