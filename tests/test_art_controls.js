@@ -24,6 +24,17 @@ const root = path.resolve(__dirname, '../framed');
     const errors=[];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/#/art`);
+    const stage = page.locator('#art-stage');
+    assert.equal(await stage.getAttribute('data-mat'), 'cotton');
+    assert.equal(await stage.locator('.side:visible').count(), 0);
+    await stage.evaluate(async el => {
+      const sheet = getComputedStyle(el, '::before');
+      const texture = new Image();
+      texture.src = sheet.backgroundImage.slice(5, -2);
+      await texture.decode();
+      if (parseFloat(sheet.left) >= 0 || parseFloat(sheet.top) >= 0)
+        throw new Error('Museum paper must cover the pixel shift margin');
+    });
     await page.keyboard.press('Enter');
     const arrow = async key => {
       await page.keyboard.press(key);
@@ -55,9 +66,10 @@ const root = path.resolve(__dirname, '../framed');
     assert.equal(await row('artFloor').count(), 0);
     // Rebuilding the colour row must leave focus on Style.
     await row('style').focus();
-    for (let i = 0; i < 3; i++) await arrow('ArrowLeft');
+    await arrow('ArrowLeft');
     assert.ok(await row('style').evaluate(el => el === document.activeElement));
     assert.equal(await page.evaluate(() => framed.store.get('art', {}).style), 'none');
+    assert.equal(await stage.getAttribute('data-mat'), '');
     await row('reset').focus();
     await page.keyboard.press('Enter');
     assert.notEqual(await page.evaluate(() => framed.store.get('art', {}).style), 'none');

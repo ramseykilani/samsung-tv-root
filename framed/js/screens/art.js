@@ -25,6 +25,7 @@ window.framed = window.framed || {};
   function col(value, label) { return { value: value, label: label }; }
   var STYLES = [
     { value: 'none', label: 'None', colors: [] },
+    { value: 'museum', label: 'Museum mat', colors: [col('cotton', 'Cotton'), col('oat', 'Oat'), col('stone', 'Stone')] },
     { value: 'setin', label: 'Set in', colors: [col('black', 'Black')] },
     { value: 'gap', label: 'Shadow gap', colors: [col('black', 'Black'), col('charcoal', 'Charcoal')] },
     { value: 'thin', label: 'Thin frame', colors: [col('black', 'Black'), col('gold', 'Gold line'), col('silver', 'Silver line')] },
@@ -34,7 +35,7 @@ window.framed = window.framed || {};
     { value: 'linen', label: 'Linen', colors: [col('natural', 'Natural'), col('grey', 'Grey'), col('black', 'Black')] },
     { value: 'wood', label: 'Wood', colors: [col('walnut', 'Walnut'), col('oak', 'Oak'), col('ebony', 'Ebony')] }
   ];
-  var DEFAULT = { style: 'thin', color: 'black' };
+  var DEFAULT = { style: 'museum', color: 'cotton' };
 
   function styleOf(v) { for (var i = 0; i < STYLES.length; i++) if (STYLES[i].value === v) return STYLES[i]; return null; }
   function hasColor(st, v) { for (var i = 0; i < st.colors.length; i++) if (st.colors[i].value === v) return true; return false; }
@@ -61,13 +62,14 @@ window.framed = window.framed || {};
       return look('thin', 'black');
     }
     if (o.frame === 'none') return look('none');
+    if (o.frame === 'black') return look('thin', 'black');
     if (o.frame === 'gold') return look('thin', 'gold');
     if (o.frame === 'float') return look('gap', 'black');
     return look(DEFAULT.style, DEFAULT.color);
   }
 
   // Keep the repo's separate per-picture store and migrate each record on read.
-  var DEFAULTS = { style: 'thin', color: 'black', drift: 'on' };
+  var DEFAULTS = { style: DEFAULT.style, color: DEFAULT.color, drift: 'on' };
   function sanitize(o) {
     var next = styleOf(o.style) ? look(o.style, o.color) : fromOld(o);
     next.drift = o.drift === 'off' ? 'off' : DEFAULTS.drift;
@@ -93,7 +95,7 @@ window.framed = window.framed || {};
   // Tizen may lay out at 1920 x 1080 and upscale, so convert from panel pixels
   // using the full screen's CSS dimensions (not devicePixelRatio or panel width).
   // Inset the stage by the same amount: the whole picture and frame stay on-screen
-  // even at either extreme. The uncovered margin is the screen's bezel black.
+  // even at either extreme. The museum sheet extends across this margin.
   var DRIFT_MAX = 6;
   function driftAxis(h, salt) {
     var a = (h ^ salt) >>> 0;
@@ -156,6 +158,7 @@ window.framed = window.framed || {};
   // left at the sides. With None the picture is the whole screen and nothing else is drawn.
   function dress(st, fr, eff) {
     var lk = eff || s;
+    st.setAttribute('data-mat', lk.style === 'museum' ? lk.color : '');
     fr.setAttribute('data-style', lk.style);
     fr.setAttribute('data-color', lk.color);
 

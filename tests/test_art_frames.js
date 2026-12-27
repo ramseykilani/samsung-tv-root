@@ -60,6 +60,14 @@ for (const [old,style,color] of [
   assert.equal(app.specs().style.value,style);
   assert.equal(app.specs().drift.value,'off');
 }
+const fresh=boot({});
+assert.equal(fresh.node('art-stage').attrs['data-mat'],'cotton');
+fresh.edit('color','stone');
+assert.equal(fresh.node('art-stage').attrs['data-mat'],'stone');
+fresh.edit('style','none');
+assert.equal(fresh.node('art-stage').attrs['data-mat'],'');
+fresh.edit('style','museum');
+assert.equal(fresh.specs().color.value,'stone');
 const app=boot({art:{frame:'gold',drift:'off'},artPer:{one:{frame:'float',drift:'on'},two:{frame:'none',drift:'off'}}});
 app.edit('style','wood'); app.edit('color','oak');
 assert.equal(app.records.artPer.one.style,'wood');
@@ -79,8 +87,8 @@ const restart=boot(app.records);
 assert.equal(restart.specs().style.value,'wood');
 assert.equal(restart.specs().color.value,'oak');
 restart.edit('reset',true);
-assert.equal(restart.specs().style.value,'thin');
-assert.equal(restart.specs().color.value,'black');
+assert.equal(restart.specs().style.value,'museum');
+assert.equal(restart.specs().color.value,'cotton');
 assert.equal(restart.records.artPer.two.frame,'none');
 assert.equal(restart.specs().light,undefined);
 console.log('Art frames: legacy migration, per-picture persistence, inherited look, colour memory, Pixel shift and scoped Reset passed.');
