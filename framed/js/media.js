@@ -799,6 +799,67 @@ window.framed = window.framed || {};
 
   /* ---------- search ---------- */
 
+  // Keep options stable as filters change, including on an empty intersection.
+  function searchFilters(results, selected) {
+    var fields = [
+      ['type', 'Type', 'All types'],
+      ['genre', 'Genre', 'All genres'],
+      ['style', 'Style / tag', 'All styles'],
+      ['year', 'Release year', 'All years']
+    ];
+    var labels = {};
+    fields.forEach(function (field) { labels[field[0]] = Object.create(null); });
+    var rows = results.map(function (entry) {
+      var item = entry.item, raw = item.raw || {};
+      var year = String(item.year || '').match(/\d{4}/);
+      function collect(id, values) {
+        var keys = [];
+        values.forEach(function (value) {
+          if (typeof value !== 'string') return;
+          value.split(',').forEach(function (part) {
+            var label = part.trim(), key = label.toLowerCase();
+            if (!key) return;
+            if (id === 'type') {
+              if (key === 'movie') label = 'Movies';
+              if (key === 'series') label = 'TV shows';
+            }
+            labels[id][key] = labels[id][key] || label;
+            keys.push(key);
+          });
+        });
+        return keys;
+      }
+      return {
+        type: collect('type', [item.type]),
+        genre: collect('genre', [].concat(raw.genres, raw.genre)),
+        style: collect('style', [].concat(raw.styles, raw.style, raw.tags)),
+        year: collect('year', year ? [year[0]] : [])
+      };
+    });
+    var specs = [];
+    fields.forEach(function (field) {
+      var id = field[0], keys = Object.keys(labels[id]).sort();
+      if (id === 'year') keys.reverse();
+      if (!keys.length || (keys.length === 1 && rows.every(function (row) {
+        return row[id].length;
+      }))) return;
+      var options = keys.map(function (key) { return { value: key, label: labels[id][key] }; });
+      options.unshift({ value: '', label: field[2] });
+      specs.push({ id: id, name: field[1], type: 'choice', options: options,
+        value: labels[id][selected[id]] ? selected[id] : '' });
+    });
+    return {
+      specs: specs,
+      matches: function () {
+        return results.filter(function (entry, i) {
+          return specs.every(function (spec) {
+            return !spec.value || rows[i][spec.id].indexOf(spec.value) !== -1;
+          });
+        });
+      }
+    };
+  }
+
   // Every catalog is asked. Catalogs declaring the `search` extra get the protocol
   // request; the rest (including the bundled demo, whose JSON is static) are fetched
   // whole and filtered by title here, so search works with zero network too.
@@ -861,6 +922,7 @@ window.framed = window.framed || {};
     meta: meta,
     streams: streams,
     search: search,
+    searchFilters: searchFilters,
     addonCount: function () { return MEDIA_ADDONS.length; },
     // a debrid addon (TorBox etc.) is installed: torrents can actually play
     debridConfigured: function () {

@@ -584,7 +584,9 @@ window.framed = window.framed || {};
 
   /* ---------- search ---------- */
 
-  function runSearch(q) {
+  var searchSelection = {};
+  function runSearch(q, savedFilters) {
+    searchSelection = savedFilters || {};
     query = q;
     moreBtn.textContent = 'More titles';
     paintShelves();
@@ -598,8 +600,21 @@ window.framed = window.framed || {};
     moreBtn.hidden = true;
     F.media.search(q, function (results) {
       if (el.hidden || token !== loadToken) return;
-      showEntries(results, 'No titles found for "' + q + '". Back clears the search.');
-      if (results.length) setStatus(results.length + (results.length === 1 ? ' result' : ' results') + ' for "' + q + '" · Back clears');
+      var filters = F.media.searchFilters(results, searchSelection);
+      function refreshResults() {
+        var list = filters.matches();
+        showEntries(list, results.length ? 'No matches. Change a filter above.' :
+          'No titles found for "' + q + '". Back clears the search.');
+        if (list.length) setStatus(list.length + (list.length === 1 ? ' result' : ' results') +
+          ' for "' + q + '" · Back clears');
+      }
+      filterEl.hidden = !filters.specs.length;
+      F.controls.render(filterEl, filters.specs, function (id, value, spec) {
+        searchSelection[id] = spec.value = value;
+        wantInitialFocus = false;
+        refreshResults();
+      });
+      refreshResults();
     });
   }
 
@@ -970,7 +985,7 @@ window.framed = window.framed || {};
       // Set scope before rendering. Cached content can take focus synchronously.
       F.nav.setScope(el, { remember: false, initial: initialShelf });
       if (savedQuery) {
-        runSearch(savedQuery);
+        runSearch(savedQuery, restoring.searchSelection);
         return;
       }
 
@@ -1008,7 +1023,7 @@ window.framed = window.framed || {};
       if (_goingToDetail) {
         _goingToDetail = false;
         _returnState = {
-          view: view, query: query, genre: genre,
+          view: view, query: query, genre: genre, searchSelection: searchSelection,
           libSort: libSort, libType: libType
         };
       }
