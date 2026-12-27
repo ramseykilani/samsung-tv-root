@@ -27,6 +27,7 @@ window.framed = window.framed || {};
     { value: 'none', label: 'None', colors: [] },
     { value: 'museum', label: 'Museum mat', colors: [col('cotton', 'Cotton'), col('oat', 'Oat'), col('stone', 'Stone')] },
     { value: 'canvas', label: 'Canvas', colors: [] },
+    { value: 'gilt', label: 'Gilded edge', colors: [] },
     { value: 'setin', label: 'Set in', colors: [col('black', 'Black')] },
     { value: 'gap', label: 'Shadow gap', colors: [col('black', 'Black'), col('charcoal', 'Charcoal')] },
     { value: 'thin', label: 'Thin frame', colors: [col('black', 'Black'), col('gold', 'Gold line'), col('silver', 'Silver line')] },
@@ -108,6 +109,8 @@ window.framed = window.framed || {};
   }
   function applyDrift() {
     if (s.drift === 'off') {
+      stage.style.setProperty('--shift-inset', '0px');
+      stage.style.setProperty('--shift-undo', 'none');
       stage.style.top = stage.style.bottom = stage.style.left = stage.style.right = stage.style.transform = '';
       return;
     }
@@ -117,8 +120,12 @@ window.framed = window.framed || {};
     var h = Math.floor(Date.now() / 3600000);
     stage.style.top = stage.style.bottom = stage.style.left = pad + 'px';
     stage.style.right = panelOpen ? 'calc(var(--fr-panel-width) + ' + pad + 'px)' : pad + 'px';
-    stage.style.transform = 'translate(' + (driftAxis(h, 0x9E3779B1) * scale) + 'px,' +
-      (driftAxis(h, 0x85EBCA6B) * scale) + 'px)';
+    var dx = driftAxis(h, 0x9E3779B1) * scale;
+    var dy = driftAxis(h, 0x85EBCA6B) * scale;
+    stage.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    // Keep the leaf registered to the bezel inside the adaptive colour filter.
+    stage.style.setProperty('--shift-inset', -pad + 'px');
+    stage.style.setProperty('--shift-undo', 'translate(' + -dx + 'px,' + -dy + 'px)');
   }
 
   var s = effective(F.slideshow.current() && F.slideshow.current().id);
@@ -159,6 +166,10 @@ window.framed = window.framed || {};
   // left at the sides. With None the picture is the whole screen and nothing else is drawn.
   function dress(st, fr, eff) {
     var lk = eff || s;
+    var surface = lk.style === 'canvas' || lk.style === 'gilt';
+    var fullSize = surface || lk.style === 'none';
+    fr.setAttribute('data-band', fullSize || lk.style === 'museum' ? '' : 'strips');
+    st.setAttribute('data-surface', surface ? lk.style : '');
     st.setAttribute('data-mat', lk.style === 'museum' ? lk.color : '');
     fr.setAttribute('data-style', lk.style);
     fr.setAttribute('data-color', lk.color);
@@ -166,7 +177,7 @@ window.framed = window.framed || {};
     var r = st.getBoundingClientRect();
     if (!r.width || !r.height) return;   // not laid out (screen hidden): dressed again when shown
     var mm = Math.min(r.width, r.height) / SCREEN_MM_SHORT;
-    var bw = lk.style === 'none' || lk.style === 'canvas' ? 0 : Math.max(1, Math.round(cssMM(fr, '--band-mm') * mm));
+    var bw = fullSize ? 0 : Math.max(1, Math.round(cssMM(fr, '--band-mm') * mm));
     st.style.setProperty('--mm', mm + 'px');
     st.style.setProperty('--bw', bw + 'px');
 

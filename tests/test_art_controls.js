@@ -85,6 +85,22 @@ const root = path.resolve(__dirname, '../framed');
     });
     await page.keyboard.press('s');
     await row('style').focus();
+    await arrow('ArrowRight');
+    assert.equal(await stage.getAttribute('data-surface'), 'gilt');
+    await page.keyboard.press('s');
+    await stage.evaluate(async el => {
+      const leaf = getComputedStyle(el, '::after');
+      const texture = new Image();
+      texture.src = leaf.borderImageSource.slice(5, -2);
+      await texture.decode();
+      const shift = new DOMMatrix(getComputedStyle(el).transform);
+      const undo = new DOMMatrix(leaf.transform);
+      if (!shift.multiply(undo).isIdentity || parseFloat(leaf.left) !== -parseFloat(el.style.left))
+        throw new Error('Gold leaf must stay registered to the bezel');
+    });
+    await page.keyboard.press('s');
+    await row('style').focus();
+    await arrow('ArrowLeft');
     await arrow('ArrowLeft');
     assert.equal(await stage.getAttribute('data-mat'), 'stone');
     // Rebuilding the colour row must leave focus on Style.

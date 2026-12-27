@@ -70,12 +70,13 @@ framed/
 
 Art options are persisted **per picture** in `localStorage["framed.artPer"]`; the most
 recent look in `localStorage["framed.art"]` is the default for pictures without their own
-memory. **Style** offers None, Museum mat, Canvas, Set in, Shadow gap, Thin frame, Gallery metal, Shadowbox,
+memory. **Style** offers None, Museum mat, Canvas, Gilded edge, Set in, Shadow gap, Thin frame, Gallery metal, Shadowbox,
 Paper edge, Linen and Wood. **Colour** appears only when that style has multiple colours.
 The default is Museum mat / Cotton. The textured sheet runs to the physical bezel,
 with a pale cut edge around the full picture. Oat is warmer and Stone is cooler.
 Canvas uses the full picture area with a faint weave and a soft contact shadow
-along the inside of the physical bezel. It has the same dimensions as None,
+along the inside of the physical bezel. Gilded edge lays a thin, irregular strip of
+gold leaf over the outermost paint. Both use the same picture dimensions as None,
 with the outermost pixels extended across the Pixel shift margin.
 Existing saved looks stay in place. Select Museum mat under Style to switch. There is no directional “Light from” setting; texture
 and even contact shadows provide depth without directional lighting. The last colour
@@ -84,7 +85,7 @@ chosen for each style is remembered in `localStorage["framed.artTones"]`.
 **Pixel shift** retains saved per-picture choices (on by default). Once per hour it moves
 up to six actual 4K pixels from centre on each axis. A matching six-pixel inset keeps the
 whole picture and frame on-screen, including at the extreme offsets; the small exposed
-margin is covered by paper for Museum mat, extended image edges for Canvas and bezel black otherwise. At Tizen's 1920×1080 CSS resolution, six 4K pixels become three CSS
+margin is covered by paper for Museum mat, extended image edges for Canvas and Gilded edge, and bezel black otherwise. At Tizen's 1920×1080 CSS resolution, six 4K pixels become three CSS
 pixels. Off removes the margin and movement. Both modes use contain sizing to preserve
 pictures within the library's 1% tolerance of 16:9. None draws no frame, line or shadow; an exact 16:9
 picture fills an exact 16:9 screen with Pixel shift off. The sides around traditional frame styles use
@@ -94,6 +95,9 @@ Old global and per-picture settings migrate on read: Black → Thin frame / Blac
 Black and gold → Thin frame / Gold line, Floating → Shadow gap / Black, and None → None.
 Reset retains its existing scope: it resets the current picture and default look plus the
 slideshow choices, preserving other pictures' settings. No uninstall or data reset is required.
+
+To rebuild the Canvas weave and Gilded edge assets, run `python tools/gen_surfaces.py`
+with NumPy and Pillow installed. The TV uses the precomputed textures.
 
 The flat frame CSS and strip textures come from the 2026-11-07 design handoff. Its
 `flat_frames.py` generator was not supplied; the checked-in assets are the source for this

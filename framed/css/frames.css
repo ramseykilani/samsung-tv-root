@@ -58,7 +58,7 @@
   -webkit-clip-path: polygon(0 var(--bw), 100% 0, 100% 100%, 0 calc(100% - var(--bw)));
   clip-path: polygon(0 var(--bw), 100% 0, 100% 100%, 0 calc(100% - var(--bw)));
 }
-.art-frame[data-style]:not([data-style="none"]):not([data-style="museum"]):not([data-style="canvas"]) .side { display: block; }
+.art-frame[data-band="strips"] .side { display: block; }
 .side--t, .side--b { z-index: 1; }
 .side--l, .side--r { z-index: 2; }
 .art-image { z-index: 3; }
@@ -96,11 +96,12 @@
 /* Extend only the outermost source pixels into the shift allowance.
  * On a 4K panel the widest exposed side is 17px. Keep this on each
  * layer so the edges dissolve in step with the painting. */
-.screen--art:not(.panel-open) .art-frame[data-style="canvas"] .art-layer {
+.screen--art:not(.panel-open) .art-stage[data-surface]:not([data-surface=""]) .art-layer {
   border-image-slice: 1; border-image-width: 20px; border-image-outset: 20px;
 }
 
 /* The shadow belongs to the fixed bezel, even when the picture shifts. */
+.screen--art[data-style="gilt"]:not(.panel-open)::before,
 .screen--art[data-style="canvas"]:not(.panel-open)::before {
   content: ""; position: absolute; pointer-events: none; z-index: 2;
   top: 0; right: 0; bottom: 0; left: 0;
@@ -113,13 +114,30 @@
  * both TV resolutions to keep the threads from shimmering. */
 .art-frame[data-style="canvas"] .art-image::after {
   background: url("../assets/frames/weave.png") repeat;
-  background-size: 128px 128px;
+  background-size: 256px 256px;
 }
 .screen--art:not(.panel-open) .art-frame[data-style="canvas"] .art-image::after {
   top: -20px; right: -20px; bottom: -20px; left: -20px;
 }
 @media (min-width: 3000px) {
-  .art-frame[data-style="canvas"] .art-image::after { background-size: 256px 256px; }
+  .art-frame[data-style="canvas"] .art-image::after { background-size: 512px 512px; }
+}
+
+/* Nine-slice the painted perimeter only. The centre remains transparent.
+ * Each slice is 96px on a 3840x2160 sheet. Keep the corners proportional
+ * in both the launcher miniature and the full-screen adaptive stage. */
+.art-stage[data-surface="gilt"]::after {
+  content: ""; position: absolute; pointer-events: none; z-index: 2;
+  top: var(--shift-inset, 0px); bottom: var(--shift-inset, 0px);
+  left: var(--shift-inset, 0px); right: var(--shift-inset, 0px);
+  transform: var(--shift-undo, none);
+  border-image: url("../assets/frames/leaf.png") 48 / 4.44444% 2.5% stretch;
+}
+@media (min-width: 3000px) {
+  .screen--art .art-stage[data-surface="gilt"]::after {
+    border-image-source: url("../assets/frames/leaf-4k.png");
+    border-image-slice: 96;
+  }
 }
 
 /* Museum mat: one continuous sheet, including the wider side margins of a
